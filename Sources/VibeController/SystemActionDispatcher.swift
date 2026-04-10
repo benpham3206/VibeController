@@ -1,0 +1,236 @@
+import AppKit
+import ApplicationServices
+import Carbon.HIToolbox
+import CoreGraphics
+
+enum ActionDispatchResult: String {
+    case skipped
+    case executed
+    case blockedAccessibility
+    case failed
+}
+
+final class SystemActionDispatcher {
+    @discardableResult
+    func perform(_ mapping: ButtonMapping, cursorController: CursorController) -> ActionDispatchResult {
+        let isAccessibilityTrusted = AXIsProcessTrusted()
+        AppLogger.shared.log(
+            "dispatch",
+            "dispatch requested",
+            metadata: [
+                "accessibilityTrusted": String(isAccessibilityTrusted),
+                "mappingKind": mapping.kind.rawValue,
+                "mappingTitle": mapping.title
+            ]
+        )
+
+        if mappingRequiresAccessibility(mapping.kind), !isAccessibilityTrusted {
+            AppLogger.shared.log(
+                "dispatch",
+                "dispatch blocked by accessibility trust",
+                metadata: [
+                    "mappingKind": mapping.kind.rawValue,
+                    "mappingTitle": mapping.title
+                ]
+            )
+            return .blockedAccessibility
+        }
+
+        switch mapping.kind {
+        case .none:
+            AppLogger.shared.log("dispatch", "skipping empty mapping")
+            return .skipped
+        case .leftClick:
+            cursorController.leftClick()
+            return .executed
+        case .rightClick:
+            cursorController.rightClick()
+            return .executed
+        case .scrollUp:
+            cursorController.scrollUp()
+            return .executed
+        case .scrollDown:
+            cursorController.scrollDown()
+            return .executed
+        case .missionControl:
+            return openMissionControl() ? .executed : .failed
+        case .dictation:
+            return sendDictationShortcut() ? .executed : .failed
+        case .space:
+            return sendKeyPress(kVK_Space) ? .executed : .failed
+        case .escape:
+            return sendKeyPress(kVK_Escape) ? .executed : .failed
+        case .commandShiftD:
+            return sendKeyPress(kVK_ANSI_D, modifiers: [.maskCommand, .maskShift]) ? .executed : .failed
+        case .playPause:
+            return sendMediaKey(.playPause) ? .executed : .failed
+        case .nextTrack:
+            return sendMediaKey(.nextTrack) ? .executed : .failed
+        case .previousTrack:
+            return sendMediaKey(.previousTrack) ? .executed : .failed
+        case .volumeUp:
+            return sendMediaKey(.volumeUp) ? .executed : .failed
+        case .volumeDown:
+            return sendMediaKey(.volumeDown) ? .executed : .failed
+        case .keyboardShortcut:
+            guard let shortcut = mapping.shortcut else {
+                AppLogger.shared.log("dispatch", "keyboard shortcut mapping missing payload")
+                return .failed
+            }
+            return sendKeyboardShortcut(shortcut) ? .executed : .failed
+        }
+    }
+
+    private func sendKeyboardShortcut(_ shortcut: KeyboardShortcut) -> Bool {
+        AppLogger.shared.log(
+            "dispatch",
+            "sending keyboard shortcut",
+            metadata: [
+                "shortcut": shortcut.displayString,
+                "editingString": shortcut.editingString
+            ]
+        )
+        return sendKeyPress(shortcut.keyCode, modifiers: eventFlags(for: shortcut.modifiers))
+    }
+
+    private func sendKeyPress(_ keyCode: Int, modifiers: CGEventFlags = []) -> Bool {
+        guard let source = CGEventSource(stateID: .hidSystemState) else {
+            AppLogger.shared.log("dispatch", "failed to create keyboard event source", metadata: ["keyCode": String(keyCode)])
+            return false
+        }
+        guard let down = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(keyCode), keyDown: true) else {
+            AppLogger.shared.log("dispatch", "failed to create key-down event", metadata: ["keyCode": String(keyCode)])
+            return false
+        }
+        down.flags = modifiers
+        down.post(tap: .cghidEventTap)
+
+        guard let up = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(keyCode), keyDown: false) else {
+            AppLogger.shared.log("dispatch", "failed to create key-up event", metadata: ["keyCode": String(keyCode)])
+            return false
+        }
+        up.flags = modifiers
+        up.post(tap: .cghidEventTap)
+        AppLogger.shared.log(
+            "dispatch",
+            "posted keyboard events",
+            metadata: [
+                "flags": String(UInt64(modifiers.rawValue)),
+                "keyCode": String(keyCode),
+                "keyName": KeyCodeMap.displayName(for: keyCode)
+            ]
+        )
+        return true
+    }
+
+    private func eventFlags(for modifiers: Set<ShortcutModifier>) -> CGEventFlags {
+        var flags = CGEventFlags()
+        if modifiers.contains(.command) {
+            flags.insert(.maskCommand)
+        }
+        if modifiers.contains(.shift) {
+            flags.insert(.maskShift)
+        }
+        if modifiers.contains(.option) {
+            flags.insert(.maskAlternate)
+        }
+        if modifiers.contains(.control) {
+            flags.insert(.maskControl)
+        }
+        if modifiers.contains(.function) {
+            flags.insert(.maskSecondaryFn)
+        }
+        return flags
+    }
+
+    private enum MediaKey {
+        case playPause
+        case nextTrack
+        case previousTrack
+        case volumeUp
+        case volumeDown
+    }
+
+    private func sendMediaKey(_ key: MediaKey) -> Bool {
+        let keyCode: Int32
+        switch key {
+        case .playPause:
+            keyCode = NX_KEYTYPE_PLAY
+        case .nextTrack:
+            keyCode = NX_KEYTYPE_NEXT
+        case .previousTrack:
+            keyCode = NX_KEYTYPE_PREVIOUS
+        case .volumeUp:
+            keyCode = NX_KEYTYPE_SOUND_UP
+        case .volumeDown:
+            keyCode = NX_KEYTYPE_SOUND_DOWN
+        }
+
+        let flags = NSEvent.ModifierFlags(rawValue: 0xA00)
+        let data1 = Int((keyCode << 16) | (0xA << 8))
+        guard let down = NSEvent.otherEvent(
+            with: .systemDefined,
+            location: .zero,
+            modifierFlags: flags,
+            timestamp: 0,
+            windowNumber: 0,
+            context: nil,
+            subtype: 8,
+            data1: data1,
+            data2: -1
+        ) else {
+            AppLogger.shared.log("dispatch", "failed to create media key-down event", metadata: ["keyCode": String(keyCode)])
+            return false
+        }
+        guard let up = NSEvent.otherEvent(
+            with: .systemDefined,
+            location: .zero,
+            modifierFlags: flags,
+            timestamp: 0,
+            windowNumber: 0,
+            context: nil,
+            subtype: 8,
+            data1: data1 | 0x1,
+            data2: -1
+        ) else {
+            AppLogger.shared.log("dispatch", "failed to create media key-up event", metadata: ["keyCode": String(keyCode)])
+            return false
+        }
+
+        down.cgEvent?.post(tap: CGEventTapLocation.cgSessionEventTap)
+        up.cgEvent?.post(tap: CGEventTapLocation.cgSessionEventTap)
+        AppLogger.shared.log("dispatch", "posted media key events", metadata: ["keyCode": String(keyCode)])
+        return true
+    }
+
+    private func openMissionControl() -> Bool {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        process.arguments = ["-b", "com.apple.exposelauncher"]
+        do {
+            try process.run()
+            AppLogger.shared.log("dispatch", "launched Mission Control")
+            return true
+        } catch {
+            AppLogger.shared.log("dispatch", "failed to launch Mission Control", metadata: ["error": error.localizedDescription])
+            return false
+        }
+    }
+
+    private func mappingRequiresAccessibility(_ kind: ButtonActionKind) -> Bool {
+        switch kind {
+        case .dictation, .space, .escape, .commandShiftD, .keyboardShortcut:
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func sendDictationShortcut() -> Bool {
+        AppLogger.shared.log("dispatch", "sending dictation preset as double fn press")
+        let first = sendKeyPress(63)
+        usleep(40_000)
+        let second = sendKeyPress(63)
+        return first && second
+    }
+}
