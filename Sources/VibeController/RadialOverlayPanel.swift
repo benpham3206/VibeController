@@ -20,9 +20,17 @@ final class RadialOverlayPanel: NSPanel {
         hasShadow = false
         level = .screenSaver
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-        ignoresMouseEvents = true
+        // Accept mouse events so the user can click sectors with the trackpad
+        // cursor as well as drive the overlay from the Siri Remote's touch
+        // surface. Transparent corners (outside the outer circle) still fall
+        // through because RadialOverlayView.hitTest returns nil there.
+        ignoresMouseEvents = false
         hidesOnDeactivate = false
         isMovableByWindowBackground = false
+        // Let the underlying app keep key focus — the overlay must not steal
+        // it just because we enabled mouse events.
+        becomesKeyOnlyIfNeeded = true
+        acceptsMouseMovedEvents = true
 
         overlayView.overlaySize = initialSize
         contentView = overlayView

@@ -14,8 +14,27 @@ final class RadialOverlayController {
     private let actionDispatcher: SystemActionDispatcher
     private var currentLabels: RadialLabels = .default
 
+    /// Invoked when the user clicks the inner (centre) circle of the overlay
+    /// with the mouse. Wired by `RemoteAppDelegate` to the coordinator so the
+    /// click behaves exactly like a physical Siri Remote Select press while
+    /// the overlay is visible (left click + dismiss).
+    var onCenterClicked: (() -> Void)?
+
     init(actionDispatcher: SystemActionDispatcher) {
         self.actionDispatcher = actionDispatcher
+        // Enable cursor hover + click on the real overlay. The playground
+        // preview leaves this off because it drives the highlight via its
+        // own click handlers.
+        panel.overlayView.tracksHoverHighlight = true
+        panel.overlayView.onSectorClick = { [weak self] button in
+            self?.selectDirection(button)
+        }
+        panel.overlayView.onCloseClick = { [weak self] in
+            self?.dismiss()
+        }
+        panel.overlayView.onCenterClick = { [weak self] in
+            self?.onCenterClicked?()
+        }
     }
 
     func show(at screenPoint: NSPoint, labels: RadialLabels, size: CGFloat) {
