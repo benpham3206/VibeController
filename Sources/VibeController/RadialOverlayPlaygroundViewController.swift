@@ -86,6 +86,13 @@ final class RadialOverlayPlaygroundViewController: NSViewController {
         self.overlayWidthConstraint = overlayWidth
         self.overlayHeightConstraint = overlayHeight
         overlayView.overlaySize = currentSize
+        overlayView.onSectorClick = { [weak self] button in
+            self?.handleSectorClick(button)
+        }
+        overlayView.onCloseClick = { [weak self] in
+            self?.currentHighlightIndex = nil
+            self?.refreshHighlight()
+        }
 
         // Center the preview container horizontally inside a wrapper so the
         // rest of the stack can be leading-aligned.
@@ -192,6 +199,19 @@ final class RadialOverlayPlaygroundViewController: NSViewController {
         overlayHeightConstraint?.constant = overlaySide
         overlayView.overlaySize = CGFloat(clamped)
         overlayView.needsDisplay = true
+    }
+
+    /// Click on a preview sector toggles its highlight. Clicking the same
+    /// sector again clears the highlight so the user can cycle visually
+    /// between states without needing the separate buttons row.
+    private func handleSectorClick(_ button: RemoteButton) {
+        guard let index = highlightButtons.firstIndex(of: button) else { return }
+        if currentHighlightIndex == index {
+            currentHighlightIndex = nil
+        } else {
+            currentHighlightIndex = index
+        }
+        refreshHighlight()
     }
 
     /// Programmatic hover/focus highlight, driven by the settings panel.
@@ -365,9 +385,11 @@ final class RadialOverlayPlaygroundViewController: NSViewController {
 
             let rowContainer = HoverTrackingRow(button: button)
             rowContainer.translatesAutoresizingMaskIntoConstraints = false
-            rowContainer.onHoverChanged = { [weak self] btn, isInside in
-                self?.setExternalPreviewHighlight(isInside ? btn : nil)
-            }
+            // Row hover is intentionally only a subtle background tint — it
+            // does NOT drive the preview highlight. When the user touches the
+            // Siri Remote trackpad the cursor sweeps across these rows and
+            // would otherwise cause the preview labels to flicker through
+            // 1/2/3/4 in rapid succession.
 
             let fieldStack = NSStackView(views: [titleField, shortField, contentField])
             fieldStack.orientation = .horizontal
@@ -686,6 +708,19 @@ final class RadialOverlayPlaygroundViewController: NSViewController {
 }
 
 extension RadialOverlayPlaygroundViewController: NSTextFieldDelegate {
+    /// Live-update the preview overlay on every keystroke while a radial
+    /// label field is being edited. Intentionally does NOT fire
+    /// onRadialLabelsChanged — that callback persists to disk via
+    /// ConfigurationStore and should only run once at end-of-edit.
+    func controlTextDidChange(_ obj: Notification) {
+        guard let field = obj.object as? NSTextField,
+              radialRows.contains(where: { $0.shortLabelField == field || $0.contentField == field })
+        else { return }
+        let labels = currentRadialLabels()
+        currentLabels = labels
+        overlayView.labels = labels
+    }
+
     func controlTextDidEndEditing(_ obj: Notification) {
         let labels = currentRadialLabels()
         currentLabels = labels

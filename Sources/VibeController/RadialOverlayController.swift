@@ -53,6 +53,7 @@ final class RadialOverlayController {
 
         state = .dismissing
         panel.overlayView.highlightedDirection = button
+        animateSelectionBump()
 
         let pressReturn = currentLabels.pressReturnAfterPaste
         AppLogger.shared.log(
@@ -85,20 +86,78 @@ final class RadialOverlayController {
 
     // MARK: - Animations
 
+    // Spring tuning. These map to the same conceptual knobs as
+    // CocoaSprings' SpringConfiguration (angularFrequency + dampingRatio)
+    // but expressed as CASpringAnimation's mass/stiffness/damping.
+    private enum Spring {
+        // Show: lively, pronounced overshoot — the overlay "pops" in.
+        static let showMass: CGFloat = 1.0
+        static let showStiffness: CGFloat = 340
+        static let showDamping: CGFloat = 18
+        static let showInitialVelocity: CGFloat = 6
+
+        // Selection bump: brief expand-then-settle to acknowledge the pick.
+        static let bumpMass: CGFloat = 1.0
+        static let bumpStiffness: CGFloat = 500
+        static let bumpDamping: CGFloat = 22
+
+        // Dismiss: very snappy, no overshoot. Tuned faster than show so the
+        // overlay gets out of the way quickly after a selection.
+        static let dismissMass: CGFloat = 1.0
+        static let dismissStiffness: CGFloat = 520
+        static let dismissDamping: CGFloat = 30
+    }
+
     private func animateShow() {
         guard let layer = panel.contentView?.layer else { return }
-        layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
-        layer.position = CGPoint(x: layer.bounds.midX, y: layer.bounds.midY)
+        configureLayerForAnimation(layer)
 
-        layer.transform = CATransform3DMakeScale(0.3, 0.3, 1)
+        // Start collapsed + transparent and spring up to full scale.
+        layer.transform = CATransform3DMakeScale(0.35, 0.35, 1)
         layer.opacity = 0
 
+        let scale = CASpringAnimation(keyPath: "transform.scale.xy")
+        scale.fromValue = 0.35
+        scale.toValue = 1.0
+        scale.mass = Spring.showMass
+        scale.stiffness = Spring.showStiffness
+        scale.damping = Spring.showDamping
+        scale.initialVelocity = Spring.showInitialVelocity
+        scale.duration = scale.settlingDuration
+        scale.fillMode = .forwards
+        scale.isRemovedOnCompletion = false
+
+        let opacity = CABasicAnimation(keyPath: "opacity")
+        opacity.fromValue = 0
+        opacity.toValue = 1
+        opacity.duration = 0.15
+        opacity.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        opacity.fillMode = .forwards
+        opacity.isRemovedOnCompletion = false
+
         CATransaction.begin()
-        CATransaction.setAnimationDuration(0.2)
-        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
+        CATransaction.setDisableActions(true)
         layer.transform = CATransform3DIdentity
         layer.opacity = 1
+        layer.add(scale, forKey: "springShow")
+        layer.add(opacity, forKey: "fadeIn")
         CATransaction.commit()
+    }
+
+    private func animateSelectionBump() {
+        guard let layer = panel.contentView?.layer else { return }
+        // A quick spring up past 1.0 and back — acknowledges the selection
+        // before we animate the dismiss shrink.
+        let bump = CASpringAnimation(keyPath: "transform.scale.xy")
+        bump.fromValue = 1.0
+        bump.toValue = 1.08
+        bump.mass = Spring.bumpMass
+        bump.stiffness = Spring.bumpStiffness
+        bump.damping = Spring.bumpDamping
+        bump.duration = 0.12
+        bump.autoreverses = true
+        bump.isRemovedOnCompletion = true
+        layer.add(bump, forKey: "springBump")
     }
 
     private func animateDismiss() {
@@ -107,14 +166,33 @@ final class RadialOverlayController {
             return
         }
 
+        let scale = CASpringAnimation(keyPath: "transform.scale.xy")
+        scale.fromValue = 1.0
+        scale.toValue = 0.55
+        scale.mass = Spring.dismissMass
+        scale.stiffness = Spring.dismissStiffness
+        scale.damping = Spring.dismissDamping
+        scale.duration = 0.12
+        scale.fillMode = .forwards
+        scale.isRemovedOnCompletion = false
+
+        let opacity = CABasicAnimation(keyPath: "opacity")
+        opacity.fromValue = 1
+        opacity.toValue = 0
+        opacity.duration = 0.10
+        opacity.timingFunction = CAMediaTimingFunction(name: .easeIn)
+        opacity.fillMode = .forwards
+        opacity.isRemovedOnCompletion = false
+
         CATransaction.begin()
-        CATransaction.setAnimationDuration(0.18)
-        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeIn))
+        CATransaction.setDisableActions(true)
         CATransaction.setCompletionBlock { [weak self] in
             self?.finishDismiss()
         }
-        layer.transform = CATransform3DMakeScale(0.6, 0.6, 1)
+        layer.transform = CATransform3DMakeScale(0.55, 0.55, 1)
         layer.opacity = 0
+        layer.add(scale, forKey: "springDismiss")
+        layer.add(opacity, forKey: "fadeOut")
         CATransaction.commit()
     }
 
@@ -124,15 +202,48 @@ final class RadialOverlayController {
             return
         }
 
+        let scale = CASpringAnimation(keyPath: "transform.scale.xy")
+        scale.fromValue = 1.0
+        scale.toValue = 0.82
+        scale.mass = Spring.dismissMass
+        scale.stiffness = Spring.dismissStiffness
+        scale.damping = Spring.dismissDamping
+        scale.duration = 0.10
+        scale.fillMode = .forwards
+        scale.isRemovedOnCompletion = false
+
+        let opacity = CABasicAnimation(keyPath: "opacity")
+        opacity.fromValue = 1
+        opacity.toValue = 0
+        opacity.duration = 0.08
+        opacity.timingFunction = CAMediaTimingFunction(name: .easeIn)
+        opacity.fillMode = .forwards
+        opacity.isRemovedOnCompletion = false
+
         CATransaction.begin()
-        CATransaction.setAnimationDuration(0.15)
-        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeIn))
+        CATransaction.setDisableActions(true)
         CATransaction.setCompletionBlock { [weak self] in
             self?.finishDismiss()
         }
-        layer.transform = CATransform3DMakeScale(0.85, 0.85, 1)
+        layer.transform = CATransform3DMakeScale(0.82, 0.82, 1)
         layer.opacity = 0
+        layer.add(scale, forKey: "springDismissCancel")
+        layer.add(opacity, forKey: "fadeOutCancel")
         CATransaction.commit()
+    }
+
+    private func configureLayerForAnimation(_ layer: CALayer) {
+        // Anchor the transform around the centre of the bounds so scale
+        // animations pivot in place instead of drifting toward the origin.
+        let bounds = layer.bounds
+        guard bounds.width > 0, bounds.height > 0 else {
+            layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+            return
+        }
+        if layer.anchorPoint != CGPoint(x: 0.5, y: 0.5) {
+            layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+            layer.position = CGPoint(x: bounds.midX, y: bounds.midY)
+        }
     }
 
     private func finishDismiss() {
@@ -140,6 +251,7 @@ final class RadialOverlayController {
         panel.overlayView.highlightedDirection = nil
 
         if let layer = panel.contentView?.layer {
+            layer.removeAllAnimations()
             layer.transform = CATransform3DIdentity
             layer.opacity = 1
         }

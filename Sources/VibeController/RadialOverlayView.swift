@@ -8,8 +8,28 @@ final class RadialOverlayView: NSView {
     }
 
     var highlightedDirection: RemoteButton? {
-        didSet { needsDisplay = true }
+        didSet {
+            if highlightedDirection == nil {
+                closeButtonRect = .zero
+            }
+            needsDisplay = true
+        }
     }
+
+    /// Fired when the user clicks inside one of the 4 ring sectors. Used by
+    /// the settings playground so clicking a sector highlights it in-place.
+    /// Clicks outside the ring (center circle, outside bounds) do not fire.
+    var onSectorClick: ((RemoteButton) -> Void)?
+
+    /// Fired when the user clicks the small close (X) affordance drawn on the
+    /// currently highlighted sector. Used by the playground to clear the
+    /// highlight with the mouse.
+    var onCloseClick: (() -> Void)?
+
+    /// Hit-test rect for the close button in view coordinates. Updated inside
+    /// `draw(_:)` when a sector is highlighted; reset to `.zero` when the
+    /// highlight clears.
+    private var closeButtonRect: CGRect = .zero
 
     /// Outer radius in points. All other radii are computed proportionally so
     /// the overlay scales as a single unit.
@@ -107,6 +127,68 @@ final class RadialOverlayView: NSView {
         NSColor(white: 0.35, alpha: 0.5).setStroke()
         centerPath.lineWidth = 1
         centerPath.stroke()
+
+        // Close affordance on the highlighted sector (drawn last so it sits
+        // on top of everything else in the overlay).
+        if let direction = highlightedDirection,
+           let sector = sectors.first(where: { $0.button == direction }) {
+            drawCloseButton(in: sector, center: center)
+        } else {
+            closeButtonRect = .zero
+        }
+    }
+
+    private func drawCloseButton(in sector: Sector, center: CGPoint) {
+        // Place the close glyph along the sector's mid-angle, nudged toward
+        // the outer rim so it sits outside the label text without clipping
+        // against the outer ring. The circle hugs ~80% of the way from the
+        // label radius toward the outer rim.
+        let midDeg = midAngle(start: sector.startDeg, end: sector.endDeg)
+        let midRad = midDeg * .pi / 180
+        let labelRadius = (gapRadius + outerRadius - 2) / 2
+        let rimRadius = outerRadius - 2
+        let closeRadiusFromCenter = labelRadius + (rimRadius - labelRadius) * 0.8
+
+        let glyphRadius: CGFloat = 9
+        let glyphCenter = CGPoint(
+            x: center.x + closeRadiusFromCenter * cos(midRad),
+            y: center.y + closeRadiusFromCenter * sin(midRad)
+        )
+
+        // Filled disc with subtle white stroke
+        let disc = NSBezierPath(ovalIn: NSRect(
+            x: glyphCenter.x - glyphRadius,
+            y: glyphCenter.y - glyphRadius,
+            width: glyphRadius * 2,
+            height: glyphRadius * 2
+        ))
+        NSColor(white: 0, alpha: 0.55).setFill()
+        disc.fill()
+        NSColor.white.withAlphaComponent(0.8).setStroke()
+        disc.lineWidth = 1
+        disc.stroke()
+
+        // X glyph — two 1.5pt lines with 5pt arm length
+        let arm: CGFloat = 5
+        let x = NSBezierPath()
+        x.lineWidth = 1.5
+        x.lineCapStyle = .round
+        x.move(to: CGPoint(x: glyphCenter.x - arm, y: glyphCenter.y - arm))
+        x.line(to: CGPoint(x: glyphCenter.x + arm, y: glyphCenter.y + arm))
+        x.move(to: CGPoint(x: glyphCenter.x - arm, y: glyphCenter.y + arm))
+        x.line(to: CGPoint(x: glyphCenter.x + arm, y: glyphCenter.y - arm))
+        NSColor.white.withAlphaComponent(0.95).setStroke()
+        x.stroke()
+
+        // Cache a slightly enlarged hit-test rect so the click target is
+        // forgiving even with small overlay sizes.
+        let hitPadding: CGFloat = 3
+        closeButtonRect = CGRect(
+            x: glyphCenter.x - glyphRadius - hitPadding,
+            y: glyphCenter.y - glyphRadius - hitPadding,
+            width: (glyphRadius + hitPadding) * 2,
+            height: (glyphRadius + hitPadding) * 2
+        )
     }
 
     private func drawLabel(_ text: String, in sector: Sector, center: CGPoint) {
@@ -204,6 +286,55 @@ final class RadialOverlayView: NSView {
                         startAngle: endDeg, endAngle: startDeg, clockwise: true)
         path.close()
         return path
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard onSectorClick != nil || onCloseClick != nil else {
+            super.mouseDown(with: event)
+            return
+        }
+
+        let point = convert(event.locationInWindow, from: nil)
+
+        // Close button hit-test takes priority over sector hit-test so the X
+        // can be clicked even though it sits inside the highlighted sector.
+        if highlightedDirection != nil,
+           !closeButtonRect.isEmpty,
+           closeButtonRect.contains(point) {
+            onCloseClick?()
+            return
+        }
+
+        let center = CGPoint(x: bounds.midX, y: bounds.midY)
+        let dx = point.x - center.x
+        let dy = point.y - center.y
+        let distance = sqrt(dx * dx + dy * dy)
+
+        // Only register clicks inside the annular ring band. Clicks in the
+        // center circle or outside the outer radius are ignored.
+        guard distance >= gapRadius, distance <= outerRadius else { return }
+
+        var degrees = atan2(dy, dx) * 180 / .pi
+        if degrees < 0 { degrees += 360 }
+
+        for sector in sectors {
+            if sectorContains(degrees: degrees, sector: sector) {
+                onSectorClick?(sector.button)
+                return
+            }
+        }
+    }
+
+    private func sectorContains(degrees: CGFloat, sector: Sector) -> Bool {
+        // Sectors are stored in [0, 360) except .ringRight which wraps
+        // (startDeg: 315, endDeg: 405). Normalise both ends before comparing.
+        let start = sector.startDeg
+        let end = sector.endDeg
+        if end <= 360 {
+            return degrees >= start && degrees <= end
+        }
+        // Wrapping sector (e.g. 315…405): accept either 315…360 or 0…(end-360).
+        return degrees >= start || degrees <= (end - 360)
     }
 
     private func midAngle(start: CGFloat, end: CGFloat) -> CGFloat {
