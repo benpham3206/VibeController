@@ -19,11 +19,14 @@ cp "$BUILD_DIR/VibeController" "$MACOS_DIR/VibeController"
 chmod +x "$MACOS_DIR/VibeController"
 
 # SwiftPM's built executable may already carry a signature state that becomes
-# invalid once copied into a new bundle layout. Clear it and sign the bundle
-# with a stable Apple Development identity so TCC (permissions) persists across
-# rebuilds. Ad-hoc signing causes macOS to re-prompt for every launch because
-# the code hash changes each build.
-SIGN_IDENTITY="Apple Development: Michal Pyrka (B6H3TK7577)"
+# invalid once copied into a new bundle layout. Clear it and sign the bundle.
+# Using a stable Apple Development identity lets macOS remember TCC
+# (Accessibility + Bluetooth) grants across rebuilds — ad-hoc signing changes
+# the code hash every build and the system re-prompts.
+#
+# Override the identity by exporting VIBE_SIGN_IDENTITY before running. Set it
+# to "-" for ad-hoc signing (fine for local testing, but expect re-prompts).
+SIGN_IDENTITY="${VIBE_SIGN_IDENTITY:-Apple Development: Michal Pyrka (B6H3TK7577)}"
 ENTITLEMENTS="$ROOT/App/VibeController.entitlements"
 
 codesign --remove-signature "$MACOS_DIR/VibeController" 2>/dev/null || true
