@@ -1,5 +1,8 @@
 # VibeController
 
+<img width="1100" height="672" alt="image" src="https://github.com/user-attachments/assets/35f3baa1-e93d-43eb-89fd-5a0fa7a9000b" />
+
+
 Use the **Apple TV Siri Remote** as a pointer, trackpad, and macro pad for your Mac.
 
 VibeController is a menu-bar app for macOS that turns a paired Siri Remote into
