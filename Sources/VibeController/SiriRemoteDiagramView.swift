@@ -78,12 +78,15 @@ final class SiriRemoteDiagramView: NSView {
         regions.removeAll()
         let b = bounds
 
-        // Body dimensions — fixed size, centered in the view. The remote does
-        // NOT scale with the window; it stays the same regardless of container.
+        // Body dimensions — fixed size, pinned to the TOP of the view and
+        // centered horizontally. The remote does NOT scale with the window;
+        // it stays the same regardless of container. AppKit views here are
+        // non-flipped (origin bottom-left), so "top" means high y.
         let bodyW: CGFloat = 106
         let bodyH: CGFloat = bodyW * 3.9
+        let topMargin: CGFloat = 16
         let bodyX = (b.width - bodyW) / 2
-        let bodyBottom = (b.height - bodyH) / 2
+        let bodyBottom = max(0, b.height - bodyH - topMargin)
         let bodyTop = bodyBottom + bodyH
         let bodyRect = NSRect(x: bodyX, y: bodyBottom, width: bodyW, height: bodyH)
 

@@ -1,5 +1,9 @@
 import AppKit
 
+private final class FlippedView: NSView {
+    override var isFlipped: Bool { true }
+}
+
 @MainActor
 final class TrackpadPanelViewController: NSViewController {
 
@@ -56,7 +60,7 @@ final class TrackpadPanelViewController: NSViewController {
                                                     action: #selector(longPressSliderChanged(_:)),
                                                     tickMarks: 19, allowsTickOnly: false))
 
-        let doc = NSView()
+        let doc = FlippedView()
         doc.translatesAutoresizingMaskIntoConstraints = false
         doc.addSubview(stack)
 
@@ -64,7 +68,7 @@ final class TrackpadPanelViewController: NSViewController {
             stack.leadingAnchor.constraint(equalTo: doc.leadingAnchor, constant: 24),
             stack.trailingAnchor.constraint(equalTo: doc.trailingAnchor, constant: -24),
             stack.topAnchor.constraint(equalTo: doc.topAnchor, constant: 20),
-            stack.bottomAnchor.constraint(lessThanOrEqualTo: doc.bottomAnchor, constant: -20)
+            stack.bottomAnchor.constraint(equalTo: doc.bottomAnchor, constant: -20)
         ])
 
         scroll.documentView = doc
@@ -78,7 +82,8 @@ final class TrackpadPanelViewController: NSViewController {
             scroll.trailingAnchor.constraint(equalTo: container.trailingAnchor),
             scroll.topAnchor.constraint(equalTo: container.topAnchor),
             scroll.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-            doc.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor)
+            doc.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
+            doc.heightAnchor.constraint(greaterThanOrEqualTo: scroll.contentView.heightAnchor)
         ])
 
         view = container
