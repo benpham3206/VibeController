@@ -241,7 +241,7 @@ struct RadialLabels: Codable, Hashable {
         down: RadialEntry(legacy: "2"),
         left: RadialEntry(legacy: "3"),
         right: RadialEntry(legacy: "4"),
-        pressReturnAfterPaste: false
+        pressReturnAfterPaste: true
     )
 
     func entry(for button: RemoteButton) -> RadialEntry? {
@@ -281,7 +281,10 @@ struct RadialLabels: Codable, Hashable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.pressReturnAfterPaste = (try? container.decode(Bool.self, forKey: .pressReturnAfterPaste)) ?? false
+        // Default to true so that existing configs without the key still
+        // submit the message after paste. Users who want paste-only can
+        // explicitly set the checkbox off.
+        self.pressReturnAfterPaste = (try? container.decode(Bool.self, forKey: .pressReturnAfterPaste)) ?? true
         self.up = Self.decodeEntry(container, key: .up)
         self.down = Self.decodeEntry(container, key: .down)
         self.left = Self.decodeEntry(container, key: .left)

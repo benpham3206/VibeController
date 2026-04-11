@@ -8,6 +8,7 @@ final class RemoteInputCoordinator: RemoteSurfaceMonitorDelegate {
     private let actionDispatcher: SystemActionDispatcher
     private let hidMonitor: HIDRemoteMonitor
     private let surfaceMonitor: RemoteSurfaceMonitor
+    private let overrideProvider: RadialLabelsOverrideProvider?
 
     private(set) var configuration: AppConfiguration
     private var selectPressDate: Date?
@@ -36,13 +37,15 @@ final class RemoteInputCoordinator: RemoteSurfaceMonitorDelegate {
         cursorController: CursorController,
         actionDispatcher: SystemActionDispatcher,
         hidMonitor: HIDRemoteMonitor,
-        surfaceMonitor: RemoteSurfaceMonitor
+        surfaceMonitor: RemoteSurfaceMonitor,
+        overrideProvider: RadialLabelsOverrideProvider? = nil
     ) {
         self.configurationStore = configurationStore
         self.cursorController = cursorController
         self.actionDispatcher = actionDispatcher
         self.hidMonitor = hidMonitor
         self.surfaceMonitor = surfaceMonitor
+        self.overrideProvider = overrideProvider
         self.configuration = configurationStore.load()
 
         self.hidMonitor.onButtonEvent = { [weak self] button, pressed in
@@ -145,16 +148,66 @@ final class RemoteInputCoordinator: RemoteSurfaceMonitorDelegate {
 
     func setRadialOverlayController(_ controller: RadialOverlayController) {
         self.radialOverlayController = controller
+        // Mouse click on the overlay's centre circle should behave exactly
+        // like pressing the physical Siri Remote Select button while the
+        // overlay is visible: left click at the cursor and dismiss.
+        controller.onCenterClicked = { [weak self] in
+            self?.simulateSelectPressFromMouse()
+        }
+    }
+
+    /// Public entry for the debug harness to invoke the same center-click
+    /// behaviour the overlay fires when the user clicks its centre circle.
+    /// Spawns the overlay at the cursor first if it is not already active.
+    func debugSimulateOverlayCenterClick() {
+        if !radialOverlayActive {
+            spawnRadialOverlayAtCursor()
+        }
+        simulateSelectPressFromMouse()
+    }
+
+    /// Called when the user clicks the centre of the radial overlay with the
+    /// mouse. Mirrors the `handleSelect(pressed: true)` path for the case
+    /// where `radialOverlayActive` is true, without going through the HID
+    /// button plumbing.
+    private func simulateSelectPressFromMouse() {
+        guard radialOverlayActive else { return }
+        cursorController.leftClick()
+        radialOverlayController?.dismiss()
+        radialOverlayActive = false
+        selectPressDate = nil
+        dragStarted = false
+        AppLogger.shared.log("coordinator", "overlay centre click simulated select press")
     }
 
     func spawnRadialOverlayAtCursor() {
         radialOverlayActive = true
         radialOverlayController?.show(
             at: NSEvent.mouseLocation,
-            labels: configuration.radialLabels,
+            labels: effectiveRadialLabels(),
             size: configuration.radialOverlaySize
         )
         AppLogger.shared.log("coordinator", "radial overlay spawned from playground")
+    }
+
+    /// Returns the labels to use for the next overlay show. The dynamic
+    /// override file takes precedence over the user's stored manual config
+    /// when present and decodable; otherwise the stored labels are used.
+    /// Read-through only — never persists the override into `configuration`.
+    private func effectiveRadialLabels() -> RadialLabels {
+        let inherited = configuration.radialLabels.pressReturnAfterPaste
+        if let override = overrideProvider?.currentOverride(inheritedPressReturn: inherited) {
+            AppLogger.shared.log(
+                "coordinator",
+                "using radial labels override",
+                metadata: [
+                    "source": override.source,
+                    "pressReturnAfterPaste": String(override.labels.pressReturnAfterPaste)
+                ]
+            )
+            return override.labels
+        }
+        return configuration.radialLabels
     }
 
     func updateRadialLabels(_ labels: RadialLabels) {
@@ -498,7 +551,7 @@ final class RemoteInputCoordinator: RemoteSurfaceMonitorDelegate {
             radialOverlayActive = true
             radialOverlayController?.show(
                 at: NSEvent.mouseLocation,
-                labels: configuration.radialLabels,
+                labels: effectiveRadialLabels(),
                 size: configuration.radialOverlaySize
             )
             AppLogger.shared.log("coordinator", "radial overlay activated", metadata: ["button": button.rawValue])

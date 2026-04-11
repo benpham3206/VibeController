@@ -11,6 +11,21 @@ final class RadialOverlayPlaygroundViewController: NSViewController {
     var onRadialOverlaySizeChanged: ((CGFloat) -> Void)?
     var onSpawnRealOverlay: (() -> Void)?
 
+    // Injected by the app delegate so the playground can display whether the
+    // live labels are coming from the user's manual config or from the JSON
+    // override file, and revert back to manual by deleting the override.
+    private var overrideProvider: RadialLabelsOverrideProvider?
+    // The last manual config the coordinator published, cached so we can
+    // visually diff against the override and restore on revert. Kept in sync
+    // via `updateManualLabels`.
+    private var manualLabels: RadialLabels = .default
+
+    // Source indicator + revert-to-manual controls. Hidden when no override
+    // is present so the section collapses cleanly.
+    private let sourceIndicatorLabel = NSTextField(labelWithString: "source: manual")
+    private let revertOverrideButton = NSButton(title: "Revert to manual", target: nil, action: nil)
+    private let sourceIndicatorRow = NSStackView()
+
     private let overlayView = RadialOverlayView(frame: NSRect(x: 0, y: 0, width: 300, height: 300))
     private var overlayWidthConstraint: NSLayoutConstraint?
     private var overlayHeightConstraint: NSLayoutConstraint?
@@ -163,11 +178,81 @@ final class RadialOverlayPlaygroundViewController: NSViewController {
 
     // MARK: - Public API
 
+    /// Inject the override provider so the playground can show the source
+    /// of the live labels and offer a "Revert to manual" action that clears
+    /// the override file. Called by the app delegate right after the VC is
+    /// constructed.
+    func configure(overrideProvider: RadialLabelsOverrideProvider) {
+        self.overrideProvider = overrideProvider
+        // Chain into any existing observer rather than replacing it — the
+        // debug panel and the coordinator both subscribe to this callback.
+        let existing = overrideProvider.onOverrideChanged
+        overrideProvider.onOverrideChanged = { [weak self] in
+            existing?()
+            self?.refreshSourceIndicator()
+        }
+        refreshSourceIndicator()
+    }
+
+    /// Called by the app delegate whenever the coordinator's *manual* labels
+    /// change (user edited fields + saved, or config was re-read from disk).
+    /// The playground caches these so it can restore them when the user hits
+    /// "Revert to manual", and so the source indicator diff stays accurate.
+    func updateManualLabels(_ labels: RadialLabels) {
+        manualLabels = labels
+        refreshSourceIndicator()
+    }
+
     func updateRadialLabels(_ labels: RadialLabels) {
         currentLabels = labels
         overlayView.labels = labels
         guard isViewLoaded else { return }
         applyCurrentLabelsToRows()
+    }
+
+    /// Re-reads the override provider and updates the source indicator row.
+    /// When an override is present, also re-applies the override labels into
+    /// the preview + fields so the user sees what's live.
+    private func refreshSourceIndicator() {
+        guard isViewLoaded else { return }
+        guard let overrideProvider else {
+            sourceIndicatorLabel.stringValue = "source: manual"
+            sourceIndicatorLabel.textColor = .secondaryLabelColor
+            revertOverrideButton.isHidden = true
+            return
+        }
+        if let override = overrideProvider.currentOverride(
+            inheritedPressReturn: manualLabels.pressReturnAfterPaste
+        ) {
+            let session = override.sessionId ?? "-"
+            sourceIndicatorLabel.stringValue = "source: override (\(override.source), session=\(session))"
+            sourceIndicatorLabel.textColor = NSColor.systemOrange
+            revertOverrideButton.isHidden = false
+            // Show the live override labels in the preview + fields. Changing
+            // the fields here is a display-only update; the manual config on
+            // disk is unchanged.
+            currentLabels = override.labels
+            overlayView.labels = override.labels
+            applyCurrentLabelsToRows()
+        } else {
+            sourceIndicatorLabel.stringValue = "source: manual"
+            sourceIndicatorLabel.textColor = .secondaryLabelColor
+            revertOverrideButton.isHidden = true
+            // Fall back to the manual labels the coordinator last published.
+            currentLabels = manualLabels
+            overlayView.labels = manualLabels
+            applyCurrentLabelsToRows()
+        }
+    }
+
+    @objc private func revertOverrideTapped() {
+        guard let overrideProvider else { return }
+        _ = overrideProvider.clearOverride()
+        AppLogger.shared.log("ui", "radial override reverted to manual via playground")
+        // The directory watcher will fire onOverrideChanged which recalls
+        // refreshSourceIndicator, but invoke it eagerly so the UI updates
+        // without waiting on the debounce.
+        refreshSourceIndicator()
     }
 
     func updateRadialOverlaySize(_ size: CGFloat) {
@@ -428,7 +513,27 @@ final class RadialOverlayPlaygroundViewController: NSViewController {
         buttonRow.orientation = .horizontal
         buttonRow.spacing = 8
 
-        let stack = NSStackView(views: [titleLabel, grid, pressReturnCheckbox, buttonRow, hintLabel])
+        // Source indicator row sits above the grid: "source: override (from
+        // session xxxx)  [Revert to manual]". Row is hidden when no override
+        // is active so the UI stays quiet during normal manual editing.
+        sourceIndicatorLabel.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        sourceIndicatorLabel.textColor = .secondaryLabelColor
+        sourceIndicatorLabel.lineBreakMode = .byTruncatingTail
+        sourceIndicatorLabel.maximumNumberOfLines = 1
+
+        revertOverrideButton.bezelStyle = .rounded
+        revertOverrideButton.controlSize = .small
+        revertOverrideButton.target = self
+        revertOverrideButton.action = #selector(revertOverrideTapped)
+        revertOverrideButton.isHidden = true
+
+        sourceIndicatorRow.orientation = .horizontal
+        sourceIndicatorRow.alignment = .centerY
+        sourceIndicatorRow.spacing = 10
+        sourceIndicatorRow.addArrangedSubview(sourceIndicatorLabel)
+        sourceIndicatorRow.addArrangedSubview(revertOverrideButton)
+
+        let stack = NSStackView(views: [titleLabel, sourceIndicatorRow, grid, pressReturnCheckbox, buttonRow, hintLabel])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 8
