@@ -294,7 +294,8 @@ private final class MappingCellView: NSTableCellView {
             ("MOUSE", [.leftClick, .rightClick, .scrollUp, .scrollDown]),
             ("MEDIA", [.playPause, .nextTrack, .previousTrack, .volumeUp, .volumeDown]),
             ("SYSTEM", [.missionControl, .dictation, .space, .escape]),
-            ("KEYBOARD", [.keyboardShortcut])
+            ("KEYBOARD", [.keyboardShortcut]),
+            ("OVERLAY", [.radialOverlay])
         ]
 
         for (header, actions) in groups {
