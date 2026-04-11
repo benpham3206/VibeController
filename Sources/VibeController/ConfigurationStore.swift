@@ -10,6 +10,7 @@ final class ConfigurationStore {
         static let cursorScale = "cursorScale"
         static let scrollScale = "scrollScale"
         static let radialLabels = "radialLabelsV1"
+        static let radialOverlaySize = "radialOverlaySizeV1"
     }
 
     private let defaults: UserDefaults
@@ -81,6 +82,14 @@ final class ConfigurationStore {
             configuration.radialLabels = radialLabels
         }
 
+        if let radialSize = defaults.object(forKey: Keys.radialOverlaySize) as? Double {
+            let clamped = min(
+                max(radialSize, Double(AppConfiguration.minimumRadialOverlaySize)),
+                Double(AppConfiguration.maximumRadialOverlaySize)
+            )
+            configuration.radialOverlaySize = CGFloat(clamped)
+        }
+
         return configuration
     }
 
@@ -104,6 +113,7 @@ final class ConfigurationStore {
         if let radialData = try? JSONEncoder().encode(configuration.radialLabels) {
             defaults.set(radialData, forKey: Keys.radialLabels)
         }
+        defaults.set(Double(configuration.radialOverlaySize), forKey: Keys.radialOverlaySize)
     }
 
     private func legacyActionKind(for rawValue: String) -> ButtonActionKind? {

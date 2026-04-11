@@ -191,15 +191,45 @@ struct ButtonMapping: Codable, Hashable {
     }
 }
 
+/// A single entry in the radial overlay — one direction's short label and the
+/// content that gets pasted when that direction is selected.
+struct RadialEntry: Codable, Hashable {
+    var shortLabel: String
+    var content: String
+
+    static let empty = RadialEntry(shortLabel: "", content: "")
+
+    init(shortLabel: String, content: String) {
+        self.shortLabel = shortLabel
+        self.content = content
+    }
+
+    /// Convenience for legacy migration: a bare string becomes both the label
+    /// and the pasted content.
+    init(legacy: String) {
+        self.shortLabel = legacy
+        self.content = legacy
+    }
+}
+
 struct RadialLabels: Codable, Hashable {
-    var up: String
-    var down: String
-    var left: String
-    var right: String
+    var up: RadialEntry
+    var down: RadialEntry
+    var left: RadialEntry
+    var right: RadialEntry
+    /// Global toggle — when true, after pasting the selected entry the
+    /// dispatcher also presses Return to submit the message.
+    var pressReturnAfterPaste: Bool
 
-    static let `default` = RadialLabels(up: "1", down: "2", left: "3", right: "4")
+    static let `default` = RadialLabels(
+        up: RadialEntry(legacy: "1"),
+        down: RadialEntry(legacy: "2"),
+        left: RadialEntry(legacy: "3"),
+        right: RadialEntry(legacy: "4"),
+        pressReturnAfterPaste: false
+    )
 
-    func text(for button: RemoteButton) -> String? {
+    func entry(for button: RemoteButton) -> RadialEntry? {
         switch button {
         case .ringUp: return up
         case .ringDown: return down
@@ -207,6 +237,50 @@ struct RadialLabels: Codable, Hashable {
         case .ringRight: return right
         default: return nil
         }
+    }
+
+    /// What the overlay view draws inside each sector.
+    func text(for button: RemoteButton) -> String? {
+        entry(for: button)?.shortLabel
+    }
+
+    // MARK: - Codable with legacy fallback
+
+    private enum CodingKeys: String, CodingKey {
+        case up, down, left, right, pressReturnAfterPaste
+    }
+
+    init(
+        up: RadialEntry,
+        down: RadialEntry,
+        left: RadialEntry,
+        right: RadialEntry,
+        pressReturnAfterPaste: Bool
+    ) {
+        self.up = up
+        self.down = down
+        self.left = left
+        self.right = right
+        self.pressReturnAfterPaste = pressReturnAfterPaste
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.pressReturnAfterPaste = (try? container.decode(Bool.self, forKey: .pressReturnAfterPaste)) ?? false
+        self.up = Self.decodeEntry(container, key: .up)
+        self.down = Self.decodeEntry(container, key: .down)
+        self.left = Self.decodeEntry(container, key: .left)
+        self.right = Self.decodeEntry(container, key: .right)
+    }
+
+    private static func decodeEntry(_ container: KeyedDecodingContainer<CodingKeys>, key: CodingKeys) -> RadialEntry {
+        if let entry = try? container.decode(RadialEntry.self, forKey: key) {
+            return entry
+        }
+        if let legacy = try? container.decode(String.self, forKey: key) {
+            return RadialEntry(legacy: legacy)
+        }
+        return .empty
     }
 }
 
@@ -217,6 +291,9 @@ struct AppConfiguration {
     static let defaultLongPressDuration: TimeInterval = 0.45
     static let minimumLongPressDuration: Double = 0.20
     static let maximumLongPressDuration: Double = 2.00
+    static let defaultRadialOverlaySize: CGFloat = 140
+    static let minimumRadialOverlaySize: CGFloat = 80
+    static let maximumRadialOverlaySize: CGFloat = 220
 
     var buttonMappings: [RemoteButton: ButtonMapping]
     var longPressMappings: [RemoteButton: ButtonMapping]
@@ -225,6 +302,9 @@ struct AppConfiguration {
     var cursorScale: CGFloat
     var scrollScale: CGFloat
     var radialLabels: RadialLabels
+    /// Outer radius of the radial overlay in points. Drives the size of the
+    /// floating panel and the embedded playground preview.
+    var radialOverlaySize: CGFloat
 
     static let `default` = AppConfiguration(
         buttonMappings: [
@@ -261,7 +341,8 @@ struct AppConfiguration {
         ringBehavior: .auto,
         cursorScale: baseCursorScale,
         scrollScale: 220,
-        radialLabels: .default
+        radialLabels: .default,
+        radialOverlaySize: defaultRadialOverlaySize
     )
 }
 
