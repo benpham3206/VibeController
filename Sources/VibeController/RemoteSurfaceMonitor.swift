@@ -44,19 +44,17 @@ final class RemoteSurfaceMonitor {
     private let ringClickDeltaZThreshold: CGFloat = 0.10
     private let motionActivationDistance: CGFloat = 0.018
     private let maximumMotionDeltaPerFrame: CGFloat = 0.12
-    // Hard per-frame clamp for dispatched deltas. Any single multitouch frame
-    // that moves more than this gets clipped to this magnitude. At the default
-    // 5x cursor scale this caps a single frame at roughly 38px of cursor
-    // movement, which is the upper bound of what a real finger can realistically
-    // deliver in one 60-90Hz frame on the tiny Siri Remote trackpad. Anything
-    // above is almost always a driver glitch or finger settle/recommit.
-    private let maximumDispatchDeltaPerFrame: CGFloat = 0.015
+    // Soft per-frame dispatch ceiling. The raw-sample spike gate above
+    // (`maximumMotionDeltaPerFrame` = 0.12) already drops truly insane
+    // driver glitches; this ceiling exists only as a safety net and must
+    // be permissive enough to let real fast flicks through untouched.
+    private let maximumDispatchDeltaPerFrame: CGFloat = 0.10
     // After the activation threshold is crossed, cap cursor deltas more
-    // aggressively for a short warmup window so the first few post-activation
-    // frames cannot dispatch a full-scale jump. Clamp instead of drop so we
-    // never lose real intent — the frame is just gentler.
-    private let motionWarmupDuration: Double = 0.10
-    private let warmupDispatchCeiling: CGFloat = 0.006
+    // aggressively for a short warmup window so the first post-activation
+    // frame cannot dispatch a full-scale jump. Clamp instead of drop so
+    // we never lose real intent — the frame is just gentler.
+    private let motionWarmupDuration: Double = 0.06
+    private let warmupDispatchCeiling: CGFloat = 0.03
     private var framesSinceActivation = 0
     private let reconnectInterval: TimeInterval = 2.0
     private let fastReconnectInterval: TimeInterval = 0.5
