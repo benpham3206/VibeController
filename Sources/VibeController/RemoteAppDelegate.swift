@@ -43,9 +43,6 @@ final class RemoteAppDelegate: NSObject, NSApplicationDelegate {
         menuBarController.onShowDashboard = { [weak self] in
             self?.settingsWindowController?.show()
         }
-        menuBarController.onRequestAccessibilityAccess = { [weak self] in
-            self?.refreshAccessibilityStatus(promptIfNeeded: true, forcePrompt: true)
-        }
         let settingsWindowController = SettingsWindowController()
         settingsWindowController.updateCursorMultiplier(Double(coordinator.configuration.cursorScale / AppConfiguration.baseCursorScale))
         settingsWindowController.updateScrollScale(Double(coordinator.configuration.scrollScale))
@@ -87,7 +84,6 @@ final class RemoteAppDelegate: NSObject, NSApplicationDelegate {
             bluetoothScanner.rescan()
         }
         bleProbe.onStatusChanged = { status in
-            menuBarController.updateBLEProbeStatus(status)
             settingsWindowController.updateBLEProbe(status)
         }
         coordinator.onConnectionChanged = { connected in
@@ -115,10 +111,8 @@ final class RemoteAppDelegate: NSObject, NSApplicationDelegate {
                 shortMappings: configuration.buttonMappings,
                 longMappings: configuration.longPressMappings
             )
-            menuBarController.updateMappingsMenu()
         }
         bluetoothScanner.onDevicesChanged = { devices, scanInProgress in
-            menuBarController.updateBluetoothDevices(devices: devices, scanInProgress: scanInProgress)
             settingsWindowController.updateBluetoothDevices(devices, scanning: scanInProgress)
         }
 
