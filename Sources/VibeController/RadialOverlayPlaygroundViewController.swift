@@ -8,16 +8,31 @@ private final class FlippedView: NSView {
 final class RadialOverlayPlaygroundViewController: NSViewController {
 
     var onRadialLabelsChanged: ((RadialLabels) -> Void)?
+    var onRadialOverlaySizeChanged: ((CGFloat) -> Void)?
     var onSpawnRealOverlay: (() -> Void)?
 
-    private let overlayView = RadialOverlayView(frame: NSRect(x: 0, y: 0, width: 220, height: 220))
-    private let upField = NSTextField()
-    private let downField = NSTextField()
-    private let leftField = NSTextField()
-    private let rightField = NSTextField()
+    private let overlayView = RadialOverlayView(frame: NSRect(x: 0, y: 0, width: 300, height: 300))
+    private var overlayWidthConstraint: NSLayoutConstraint?
+    private var overlayHeightConstraint: NSLayoutConstraint?
+    private var previewContainerWidthConstraint: NSLayoutConstraint?
+    private var previewContainerHeightConstraint: NSLayoutConstraint?
+
     private let highlightButtons: [RemoteButton] = [.ringUp, .ringDown, .ringLeft, .ringRight]
     private var currentHighlightIndex: Int? = nil
     private var simulationState: SimulationState = .hidden
+    private var currentLabels: RadialLabels = .default
+    private var currentSize: CGFloat = AppConfiguration.defaultRadialOverlaySize
+
+    // Config UI
+    private let overlaySizeSlider = NSSlider(
+        value: Double(AppConfiguration.defaultRadialOverlaySize),
+        minValue: Double(AppConfiguration.minimumRadialOverlaySize),
+        maxValue: Double(AppConfiguration.maximumRadialOverlaySize),
+        target: nil, action: nil
+    )
+    private let overlaySizeValueLabel = NSTextField(labelWithString: "140pt")
+    private let pressReturnCheckbox = NSButton(checkboxWithTitle: "Press Return after paste", target: nil, action: nil)
+    private var radialRows: [RadialRow] = []
 
     private enum SimulationState {
         case hidden
@@ -35,11 +50,13 @@ final class RadialOverlayPlaygroundViewController: NSViewController {
 
         let stack = NSStackView()
         stack.orientation = .vertical
-        stack.alignment = .centerX
+        stack.alignment = .leading
         stack.spacing = 20
         stack.translatesAutoresizingMaskIntoConstraints = false
 
-        // Preview container with dark background
+        // Preview container with dark background. Size is driven by the
+        // current radialOverlaySize so the playground always matches what
+        // the real floating overlay will look like.
         let previewContainer = NSView()
         previewContainer.wantsLayer = true
         previewContainer.layer?.backgroundColor = NSColor(white: 0.05, alpha: 1).cgColor
@@ -49,18 +66,48 @@ final class RadialOverlayPlaygroundViewController: NSViewController {
         overlayView.translatesAutoresizingMaskIntoConstraints = false
         previewContainer.addSubview(overlayView)
 
+        let (containerSide, overlaySide) = previewDimensions(for: currentSize)
+        let containerWidth = previewContainer.widthAnchor.constraint(equalToConstant: containerSide)
+        let containerHeight = previewContainer.heightAnchor.constraint(equalToConstant: containerSide)
+        let overlayWidth = overlayView.widthAnchor.constraint(equalToConstant: overlaySide)
+        let overlayHeight = overlayView.heightAnchor.constraint(equalToConstant: overlaySide)
+
         NSLayoutConstraint.activate([
-            previewContainer.widthAnchor.constraint(equalToConstant: 280),
-            previewContainer.heightAnchor.constraint(equalToConstant: 280),
+            containerWidth,
+            containerHeight,
             overlayView.centerXAnchor.constraint(equalTo: previewContainer.centerXAnchor),
             overlayView.centerYAnchor.constraint(equalTo: previewContainer.centerYAnchor),
-            overlayView.widthAnchor.constraint(equalToConstant: 220),
-            overlayView.heightAnchor.constraint(equalToConstant: 220)
+            overlayWidth,
+            overlayHeight
+        ])
+
+        self.previewContainerWidthConstraint = containerWidth
+        self.previewContainerHeightConstraint = containerHeight
+        self.overlayWidthConstraint = overlayWidth
+        self.overlayHeightConstraint = overlayHeight
+        overlayView.overlaySize = currentSize
+
+        // Center the preview container horizontally inside a wrapper so the
+        // rest of the stack can be leading-aligned.
+        let previewWrapper = NSView()
+        previewWrapper.translatesAutoresizingMaskIntoConstraints = false
+        previewWrapper.addSubview(previewContainer)
+        NSLayoutConstraint.activate([
+            previewContainer.topAnchor.constraint(equalTo: previewWrapper.topAnchor),
+            previewContainer.bottomAnchor.constraint(equalTo: previewWrapper.bottomAnchor),
+            previewContainer.centerXAnchor.constraint(equalTo: previewWrapper.centerXAnchor),
+            previewContainer.leadingAnchor.constraint(greaterThanOrEqualTo: previewWrapper.leadingAnchor),
+            previewContainer.trailingAnchor.constraint(lessThanOrEqualTo: previewWrapper.trailingAnchor)
         ])
 
         stack.addArrangedSubview(makeSectionHeader("Overlay Preview"))
-        stack.addArrangedSubview(previewContainer)
+        stack.addArrangedSubview(previewWrapper)
+        stack.setCustomSpacing(12, after: previewWrapper)
         stack.addArrangedSubview(makeHighlightControls())
+        stack.addArrangedSubview(makeDivider())
+        stack.addArrangedSubview(makeOverlaySizeSection())
+        stack.addArrangedSubview(makeDivider())
+        stack.addArrangedSubview(makeRadialLabelsSection())
         stack.addArrangedSubview(makeDivider())
         stack.addArrangedSubview(makeSectionHeader("Simulate Lifecycle"))
         stack.addArrangedSubview(makeSimulationHint())
@@ -69,17 +116,17 @@ final class RadialOverlayPlaygroundViewController: NSViewController {
         stack.addArrangedSubview(makeSectionHeader("Real Floating Overlay"))
         stack.addArrangedSubview(makeSpawnHint())
         stack.addArrangedSubview(makeSpawnControls())
-        stack.addArrangedSubview(makeDivider())
-        stack.addArrangedSubview(makeSectionHeader("Radial Labels"))
-        stack.addArrangedSubview(makeLabelEditor())
+
+        // Let wrapper / dividers span the full width.
+        previewWrapper.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
         let doc = FlippedView()
         doc.translatesAutoresizingMaskIntoConstraints = false
         doc.addSubview(stack)
 
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: doc.leadingAnchor, constant: 20),
-            stack.trailingAnchor.constraint(equalTo: doc.trailingAnchor, constant: -20),
+            stack.leadingAnchor.constraint(equalTo: doc.leadingAnchor, constant: 24),
+            stack.trailingAnchor.constraint(equalTo: doc.trailingAnchor, constant: -24),
             stack.topAnchor.constraint(equalTo: doc.topAnchor, constant: 20),
             stack.bottomAnchor.constraint(equalTo: doc.bottomAnchor, constant: -20)
         ])
@@ -99,14 +146,82 @@ final class RadialOverlayPlaygroundViewController: NSViewController {
         ])
 
         self.view = container
+
+        // updateRadialLabels/Size may have been called by the app delegate
+        // before loadView ran; re-apply the cached values now that the
+        // controls exist.
+        applyCurrentLabelsToRows()
+        applyCurrentSize()
     }
 
+    // MARK: - Public API
+
     func updateRadialLabels(_ labels: RadialLabels) {
+        currentLabels = labels
         overlayView.labels = labels
-        upField.stringValue = labels.up
-        downField.stringValue = labels.down
-        leftField.stringValue = labels.left
-        rightField.stringValue = labels.right
+        guard isViewLoaded else { return }
+        applyCurrentLabelsToRows()
+    }
+
+    func updateRadialOverlaySize(_ size: CGFloat) {
+        currentSize = size
+        guard isViewLoaded else { return }
+        applyCurrentSize()
+    }
+
+    private func applyCurrentLabelsToRows() {
+        pressReturnCheckbox.state = currentLabels.pressReturnAfterPaste ? .on : .off
+        for row in radialRows {
+            let entry = currentLabels.entry(for: row.button) ?? .empty
+            row.shortLabelField.stringValue = entry.shortLabel
+            row.contentField.stringValue = entry.content
+        }
+    }
+
+    private func applyCurrentSize() {
+        let clamped = Double(currentSize).clamped(
+            to: Double(AppConfiguration.minimumRadialOverlaySize)...Double(AppConfiguration.maximumRadialOverlaySize)
+        )
+        overlaySizeSlider.doubleValue = clamped
+        overlaySizeValueLabel.stringValue = String(format: "%.0fpt", clamped)
+
+        let (containerSide, overlaySide) = previewDimensions(for: CGFloat(clamped))
+        previewContainerWidthConstraint?.constant = containerSide
+        previewContainerHeightConstraint?.constant = containerSide
+        overlayWidthConstraint?.constant = overlaySide
+        overlayHeightConstraint?.constant = overlaySide
+        overlayView.overlaySize = CGFloat(clamped)
+        overlayView.needsDisplay = true
+    }
+
+    /// Programmatic hover/focus highlight, driven by the settings panel.
+    /// Passing nil clears the override and restores the button-driven
+    /// highlight state.
+    func setExternalPreviewHighlight(_ button: RemoteButton?) {
+        // Kept for API compatibility; rows now set the highlight internally
+        // via their own hover tracking.
+        if let button {
+            currentHighlightIndex = highlightButtons.firstIndex(of: button)
+        } else {
+            currentHighlightIndex = nil
+        }
+        refreshHighlight()
+    }
+
+    private func refreshHighlight() {
+        if let currentHighlightIndex {
+            overlayView.highlightedDirection = highlightButtons[currentHighlightIndex]
+            return
+        }
+        overlayView.highlightedDirection = nil
+    }
+
+    private func previewDimensions(for overlaySize: CGFloat) -> (container: CGFloat, overlay: CGFloat) {
+        // Overlay view needs 2*outerRadius + 20pt padding; container adds
+        // another 30pt breathing room so shadows / highlights do not clip.
+        let overlaySide = overlaySize * 2 + 20
+        let containerSide = overlaySide + 40
+        return (containerSide, overlaySide)
     }
 
     // MARK: - Highlight Controls
@@ -144,14 +259,14 @@ final class RadialOverlayPlaygroundViewController: NSViewController {
 
     @objc private func highlightNone() {
         currentHighlightIndex = nil
-        overlayView.highlightedDirection = nil
+        refreshHighlight()
     }
 
     @objc private func highlightDirection(_ sender: NSButton) {
         let index = sender.tag
         guard index < highlightButtons.count else { return }
         currentHighlightIndex = index
-        overlayView.highlightedDirection = highlightButtons[index]
+        refreshHighlight()
     }
 
     @objc private func startAutoCycle() {
@@ -161,13 +276,231 @@ final class RadialOverlayPlaygroundViewController: NSViewController {
 
     private func cycleNext() {
         guard let index = currentHighlightIndex else { return }
-        overlayView.highlightedDirection = highlightButtons[index]
+        currentHighlightIndex = index
+        refreshHighlight()
         let nextIndex = (index + 1) % highlightButtons.count
         currentHighlightIndex = nextIndex
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
             guard let self, self.currentHighlightIndex != nil else { return }
             self.cycleNext()
         }
+    }
+
+    // MARK: - Overlay Size Section
+
+    private func makeOverlaySizeSection() -> NSView {
+        overlaySizeSlider.numberOfTickMarks = 0
+        overlaySizeSlider.target = self
+        overlaySizeSlider.action = #selector(overlaySizeSliderChanged(_:))
+        overlaySizeSlider.translatesAutoresizingMaskIntoConstraints = false
+        overlaySizeSlider.widthAnchor.constraint(greaterThanOrEqualToConstant: 200).isActive = true
+        overlaySizeSlider.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        overlaySizeValueLabel.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
+        overlaySizeValueLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        let sliderRow = NSStackView(views: [overlaySizeSlider, overlaySizeValueLabel])
+        sliderRow.orientation = .horizontal
+        sliderRow.alignment = .centerY
+        sliderRow.spacing = 10
+
+        let titleLabel = makeSectionHeader("Overlay Size")
+        let hintLabel = makeHint("Outer radius of the radial overlay. Drives the floating overlay and the preview above.")
+
+        let stack = NSStackView(views: [titleLabel, sliderRow, hintLabel])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 6
+        return stack
+    }
+
+    @objc private func overlaySizeSliderChanged(_ sender: NSSlider) {
+        let value = CGFloat(sender.doubleValue)
+        currentSize = value
+        overlaySizeValueLabel.stringValue = String(format: "%.0fpt", sender.doubleValue)
+        applyCurrentSize()
+        onRadialOverlaySizeChanged?(value)
+    }
+
+    // MARK: - Radial Labels Section
+
+    private func makeRadialLabelsSection() -> NSView {
+        let titleLabel = makeSectionHeader("Radial Labels")
+        let hintLabel = makeHint("Short label is what you see in the sector. Content is pasted into the focused app when that direction is pressed. Hover a row to preview it on the overlay above.")
+
+        let grid = NSGridView(numberOfColumns: 1, rows: 0)
+        grid.rowSpacing = 6
+        grid.columnSpacing = 8
+
+        let directions: [(RemoteButton, String)] = [
+            (.ringUp,    "Up"),
+            (.ringDown,  "Down"),
+            (.ringLeft,  "Left"),
+            (.ringRight, "Right")
+        ]
+
+        radialRows.removeAll()
+        for (button, title) in directions {
+            let titleField = NSTextField(labelWithString: title)
+            titleField.font = .systemFont(ofSize: 13, weight: .medium)
+            titleField.setContentHuggingPriority(.required, for: .horizontal)
+            titleField.translatesAutoresizingMaskIntoConstraints = false
+            titleField.widthAnchor.constraint(equalToConstant: 44).isActive = true
+
+            let shortField = NSTextField()
+            shortField.placeholderString = "shortLabel"
+            shortField.translatesAutoresizingMaskIntoConstraints = false
+            shortField.widthAnchor.constraint(equalToConstant: 120).isActive = true
+            shortField.delegate = self
+
+            let contentField = NSTextField()
+            contentField.placeholderString = "content pasted on select"
+            contentField.translatesAutoresizingMaskIntoConstraints = false
+            contentField.widthAnchor.constraint(greaterThanOrEqualToConstant: 260).isActive = true
+            contentField.lineBreakMode = .byTruncatingTail
+            contentField.usesSingleLineMode = true
+            contentField.cell?.wraps = false
+            contentField.cell?.isScrollable = true
+            contentField.delegate = self
+
+            let rowContainer = HoverTrackingRow(button: button)
+            rowContainer.translatesAutoresizingMaskIntoConstraints = false
+            rowContainer.onHoverChanged = { [weak self] btn, isInside in
+                self?.setExternalPreviewHighlight(isInside ? btn : nil)
+            }
+
+            let fieldStack = NSStackView(views: [titleField, shortField, contentField])
+            fieldStack.orientation = .horizontal
+            fieldStack.spacing = 8
+            fieldStack.alignment = .centerY
+            fieldStack.translatesAutoresizingMaskIntoConstraints = false
+
+            rowContainer.addSubview(fieldStack)
+            NSLayoutConstraint.activate([
+                fieldStack.leadingAnchor.constraint(equalTo: rowContainer.leadingAnchor, constant: 4),
+                fieldStack.trailingAnchor.constraint(equalTo: rowContainer.trailingAnchor, constant: -4),
+                fieldStack.topAnchor.constraint(equalTo: rowContainer.topAnchor, constant: 2),
+                fieldStack.bottomAnchor.constraint(equalTo: rowContainer.bottomAnchor, constant: -2)
+            ])
+
+            grid.addRow(with: [rowContainer])
+
+            let row = RadialRow(
+                button: button,
+                container: rowContainer,
+                shortLabelField: shortField,
+                contentField: contentField
+            )
+            radialRows.append(row)
+        }
+
+        pressReturnCheckbox.target = self
+        pressReturnCheckbox.action = #selector(pressReturnToggled(_:))
+
+        let importButton = NSButton(title: "Import JSON…", target: self, action: #selector(importJSONPressed))
+        importButton.bezelStyle = .rounded
+        let exportButton = NSButton(title: "Export JSON…", target: self, action: #selector(exportJSONPressed))
+        exportButton.bezelStyle = .rounded
+
+        let buttonRow = NSStackView(views: [importButton, exportButton])
+        buttonRow.orientation = .horizontal
+        buttonRow.spacing = 8
+
+        let stack = NSStackView(views: [titleLabel, grid, pressReturnCheckbox, buttonRow, hintLabel])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 8
+        return stack
+    }
+
+    @objc private func pressReturnToggled(_ sender: NSButton) {
+        currentLabels.pressReturnAfterPaste = (sender.state == .on)
+        onRadialLabelsChanged?(currentLabels)
+    }
+
+    @objc private func importJSONPressed() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.prompt = "Import"
+        panel.message = "Choose a radial overlay JSON file"
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        do {
+            let data = try Data(contentsOf: url)
+            let labels = try JSONDecoder().decode(RadialLabels.self, from: data)
+            updateRadialLabels(labels)
+            onRadialLabelsChanged?(labels)
+            AppLogger.shared.log("ui", "radial labels imported", metadata: ["path": url.path])
+        } catch {
+            AppLogger.shared.log(
+                "ui",
+                "radial labels import failed",
+                metadata: ["path": url.path, "error": error.localizedDescription]
+            )
+            let alert = NSAlert()
+            alert.messageText = "Import Failed"
+            alert.informativeText = error.localizedDescription
+            alert.alertStyle = .warning
+            alert.runModal()
+        }
+    }
+
+    @objc private func exportJSONPressed() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "radial-overlay.json"
+        panel.prompt = "Export"
+        panel.message = "Save the current radial overlay labels as JSON"
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        do {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            let data = try encoder.encode(currentLabels)
+            try data.write(to: url, options: .atomic)
+            AppLogger.shared.log("ui", "radial labels exported", metadata: ["path": url.path])
+        } catch {
+            AppLogger.shared.log(
+                "ui",
+                "radial labels export failed",
+                metadata: ["path": url.path, "error": error.localizedDescription]
+            )
+            let alert = NSAlert()
+            alert.messageText = "Export Failed"
+            alert.informativeText = error.localizedDescription
+            alert.alertStyle = .warning
+            alert.runModal()
+        }
+    }
+
+    private func currentRadialLabels() -> RadialLabels {
+        var labels = currentLabels
+        for row in radialRows {
+            let entry = RadialEntry(
+                shortLabel: row.shortLabelField.stringValue,
+                content: row.contentField.stringValue
+            )
+            switch row.button {
+            case .ringUp:    labels.up = entry
+            case .ringDown:  labels.down = entry
+            case .ringLeft:  labels.left = entry
+            case .ringRight: labels.right = entry
+            default: break
+            }
+        }
+        labels.pressReturnAfterPaste = (pressReturnCheckbox.state == .on)
+        return labels
+    }
+
+    private struct RadialRow {
+        let button: RemoteButton
+        let container: HoverTrackingRow
+        let shortLabelField: NSTextField
+        let contentField: NSTextField
     }
 
     // MARK: - Simulation Controls
@@ -327,31 +660,6 @@ final class RadialOverlayPlaygroundViewController: NSViewController {
         onSpawnRealOverlay?()
     }
 
-    // MARK: - Label Editor
-
-    private func makeLabelEditor() -> NSView {
-        let grid = NSGridView(numberOfColumns: 2, rows: 0)
-        grid.rowSpacing = 8
-        grid.columnSpacing = 12
-
-        func addRow(label: String, field: NSTextField) {
-            let titleLabel = NSTextField(labelWithString: label)
-            titleLabel.font = .systemFont(ofSize: 13, weight: .medium)
-            field.placeholderString = "Label text"
-            field.translatesAutoresizingMaskIntoConstraints = false
-            field.widthAnchor.constraint(equalToConstant: 160).isActive = true
-            field.delegate = self
-            grid.addRow(with: [titleLabel, field])
-        }
-
-        addRow(label: "Up:", field: upField)
-        addRow(label: "Down:", field: downField)
-        addRow(label: "Left:", field: leftField)
-        addRow(label: "Right:", field: rightField)
-
-        return grid
-    }
-
     // MARK: - Helpers
 
     private func makeSectionHeader(_ title: String) -> NSTextField {
@@ -361,28 +669,88 @@ final class RadialOverlayPlaygroundViewController: NSViewController {
         return label
     }
 
+    private func makeHint(_ text: String) -> NSTextField {
+        let label = NSTextField(wrappingLabelWithString: text)
+        label.font = .systemFont(ofSize: 11)
+        label.textColor = .secondaryLabelColor
+        label.maximumNumberOfLines = 4
+        return label
+    }
+
     private func makeDivider() -> NSBox {
         let divider = NSBox()
         divider.boxType = .separator
         divider.translatesAutoresizingMaskIntoConstraints = false
-        divider.widthAnchor.constraint(equalToConstant: 300).isActive = true
         return divider
-    }
-
-    private func currentLabelsFromFields() -> RadialLabels {
-        RadialLabels(
-            up: upField.stringValue,
-            down: downField.stringValue,
-            left: leftField.stringValue,
-            right: rightField.stringValue
-        )
     }
 }
 
 extension RadialOverlayPlaygroundViewController: NSTextFieldDelegate {
     func controlTextDidEndEditing(_ obj: Notification) {
-        let labels = currentLabelsFromFields()
+        let labels = currentRadialLabels()
+        currentLabels = labels
         overlayView.labels = labels
         onRadialLabelsChanged?(labels)
+        if let field = obj.object as? NSTextField,
+           radialRows.contains(where: { $0.shortLabelField == field || $0.contentField == field }) {
+            setExternalPreviewHighlight(nil)
+        }
+    }
+
+    func controlTextDidBeginEditing(_ obj: Notification) {
+        guard let field = obj.object as? NSTextField else { return }
+        if let row = radialRows.first(where: { $0.shortLabelField == field || $0.contentField == field }) {
+            setExternalPreviewHighlight(row.button)
+        }
+    }
+}
+
+/// NSView subclass that tracks mouse entered/exited for radial row hover
+/// preview. Fires `onHoverChanged(button, isInside)`.
+@MainActor
+final class HoverTrackingRow: NSView {
+    let button: RemoteButton
+    var onHoverChanged: ((RemoteButton, Bool) -> Void)?
+    private var trackingArea: NSTrackingArea?
+
+    init(button: RemoteButton) {
+        self.button = button
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = 4
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingArea {
+            removeTrackingArea(trackingArea)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        layer?.backgroundColor = NSColor.selectedControlColor.withAlphaComponent(0.15).cgColor
+        onHoverChanged?(button, true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        layer?.backgroundColor = NSColor.clear.cgColor
+        onHoverChanged?(button, false)
+    }
+}
+
+private extension Double {
+    func clamped(to range: ClosedRange<Double>) -> Double {
+        Swift.min(Swift.max(self, range.lowerBound), range.upperBound)
     }
 }

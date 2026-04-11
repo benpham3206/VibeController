@@ -7,7 +7,6 @@ final class TrackpadPanelViewController: NSViewController {
     var onScrollScaleChanged: ((Double) -> Void)?
     var onLongPressDurationChanged: ((Double) -> Void)?
     var onRingBehaviorChanged: ((RingBehavior) -> Void)?
-    var onRadialLabelsChanged: ((RadialLabels) -> Void)?
 
     private let ringBehaviorPopup = NSPopUpButton()
     private let cursorSlider = NSSlider(value: 1, minValue: 1, maxValue: 10, target: nil, action: nil)
@@ -21,11 +20,6 @@ final class TrackpadPanelViewController: NSViewController {
         target: nil, action: nil
     )
     private let longPressValueLabel = NSTextField(labelWithString: "0.45s")
-
-    private let radialUpField = NSTextField()
-    private let radialDownField = NSTextField()
-    private let radialLeftField = NSTextField()
-    private let radialRightField = NSTextField()
 
     override func loadView() {
         let scroll = NSScrollView()
@@ -61,8 +55,6 @@ final class TrackpadPanelViewController: NSViewController {
                                                     valueLabel: longPressValueLabel,
                                                     action: #selector(longPressSliderChanged(_:)),
                                                     tickMarks: 19, allowsTickOnly: false))
-        stack.addArrangedSubview(makeDivider())
-        stack.addArrangedSubview(makeRadialLabelsSection())
 
         let doc = NSView()
         doc.translatesAutoresizingMaskIntoConstraints = false
@@ -130,7 +122,6 @@ final class TrackpadPanelViewController: NSViewController {
 
     @objc private func scrollSliderChanged(_ sender: NSSlider) {
         scrollValueLabel.stringValue = String(format: "%.1fx", sender.doubleValue)
-        // Convert multiplier back to raw scale value
         let rawScale = sender.doubleValue * 220.0
         onScrollScaleChanged?(rawScale)
     }
@@ -210,7 +201,7 @@ final class TrackpadPanelViewController: NSViewController {
         let label = NSTextField(wrappingLabelWithString: text)
         label.font = .systemFont(ofSize: 11)
         label.textColor = .secondaryLabelColor
-        label.maximumNumberOfLines = 3
+        label.maximumNumberOfLines = 4
         return label
     }
 
@@ -220,60 +211,6 @@ final class TrackpadPanelViewController: NSViewController {
         v.translatesAutoresizingMaskIntoConstraints = false
         v.setContentHuggingPriority(.defaultLow, for: .horizontal)
         return v
-    }
-
-    private func makeRadialLabelsSection() -> NSView {
-        let titleLabel = makeSectionTitle("Radial Overlay Labels")
-        let hintLabel = makeHint("Text pasted when a ring direction is pressed while the radial overlay is active.")
-
-        let grid = NSGridView(numberOfColumns: 2, rows: 0)
-        grid.rowSpacing = 6
-        grid.columnSpacing = 8
-
-        func addRow(label: String, field: NSTextField) {
-            let title = NSTextField(labelWithString: label)
-            title.font = .systemFont(ofSize: 13, weight: .medium)
-            field.placeholderString = "Label"
-            field.translatesAutoresizingMaskIntoConstraints = false
-            field.widthAnchor.constraint(equalToConstant: 140).isActive = true
-            field.delegate = self
-            grid.addRow(with: [title, field])
-        }
-
-        addRow(label: "Up:", field: radialUpField)
-        addRow(label: "Down:", field: radialDownField)
-        addRow(label: "Left:", field: radialLeftField)
-        addRow(label: "Right:", field: radialRightField)
-
-        let stack = NSStackView(views: [titleLabel, grid, hintLabel])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 6
-        return stack
-    }
-
-    func updateRadialLabels(_ labels: RadialLabels) {
-        radialUpField.stringValue = labels.up
-        radialDownField.stringValue = labels.down
-        radialLeftField.stringValue = labels.left
-        radialRightField.stringValue = labels.right
-    }
-
-    private func currentRadialLabels() -> RadialLabels {
-        RadialLabels(
-            up: radialUpField.stringValue,
-            down: radialDownField.stringValue,
-            left: radialLeftField.stringValue,
-            right: radialRightField.stringValue
-        )
-    }
-}
-
-extension TrackpadPanelViewController: NSTextFieldDelegate {
-    nonisolated func controlTextDidEndEditing(_ obj: Notification) {
-        MainActor.assumeIsolated {
-            onRadialLabelsChanged?(currentRadialLabels())
-        }
     }
 }
 

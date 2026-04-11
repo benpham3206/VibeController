@@ -154,8 +154,8 @@ final class ConfigurationPanelViewController: NSViewController {
             titleText = "Bluetooth"
             subtitleText = section.sectionDescription
             targetVC = bluetoothPanel
-        case .overlayPreview:
-            titleText = "Overlay Preview"
+        case .radialOverlay:
+            titleText = "Radial Overlay"
             subtitleText = section.sectionDescription
             targetVC = overlayPreviewPanel
         }

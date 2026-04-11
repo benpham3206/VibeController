@@ -1,15 +1,15 @@
 import AppKit
 
 enum SettingsSection: CaseIterable {
-    case buttons, trackpad, permissions, bluetooth, overlayPreview
+    case buttons, trackpad, radialOverlay, permissions, bluetooth
 
     var title: String {
         switch self {
         case .buttons: return "Buttons"
         case .trackpad: return "Trackpad"
+        case .radialOverlay: return "Radial Overlay"
         case .permissions: return "Permissions"
         case .bluetooth: return "Bluetooth"
-        case .overlayPreview: return "Overlay Preview"
         }
     }
 
@@ -17,17 +17,16 @@ enum SettingsSection: CaseIterable {
         switch self {
         case .buttons: return "Assign actions to each remote button"
         case .trackpad: return "Configure cursor, scroll, and ring behavior"
+        case .radialOverlay: return "Configure the radial command overlay labels and appearance"
         case .permissions: return "Manage accessibility and system permissions"
         case .bluetooth: return "View and manage paired Bluetooth devices"
-        case .overlayPreview: return "Preview the radial overlay appearance"
         }
     }
 
     var groupHeader: String {
         switch self {
-        case .buttons, .trackpad, .permissions: return "CONFIGURATION"
+        case .buttons, .trackpad, .radialOverlay, .permissions: return "CONFIGURATION"
         case .bluetooth: return "DEVICE"
-        case .overlayPreview: return "DEVELOPMENT"
         }
     }
 }
@@ -50,11 +49,10 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
         .header("CONFIGURATION"),
         .section(.buttons),
         .section(.trackpad),
+        .section(.radialOverlay),
         .section(.permissions),
         .header("DEVICE"),
-        .section(.bluetooth),
-        .header("DEVELOPMENT"),
-        .section(.overlayPreview)
+        .section(.bluetooth)
     ]
 
     private var selectedSection: SettingsSection = .buttons

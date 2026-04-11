@@ -15,6 +15,7 @@ final class SettingsWindowController: NSWindowController {
     var onScanBluetooth: (() -> Void)?
     var onResetToDefaults: (() -> Void)?
     var onRadialLabelsChanged: ((RadialLabels) -> Void)?
+    var onRadialOverlaySizeChanged: ((CGFloat) -> Void)?
     var onSpawnRealOverlay: (() -> Void)?
 
     // MARK: - Child VCs
@@ -126,14 +127,14 @@ final class SettingsWindowController: NSWindowController {
             self?.onScanBluetooth?()
         }
 
-        // Radial labels - from trackpad panel
-        configPanelVC.trackpadPanel.onRadialLabelsChanged = { [weak self] labels in
+        // Radial labels - edited directly in the Radial Overlay section.
+        configPanelVC.overlayPreviewPanel.onRadialLabelsChanged = { [weak self] labels in
             self?.onRadialLabelsChanged?(labels)
         }
 
-        // Radial labels - from overlay preview panel
-        configPanelVC.overlayPreviewPanel.onRadialLabelsChanged = { [weak self] labels in
-            self?.onRadialLabelsChanged?(labels)
+        // Radial overlay size - edited directly in the Radial Overlay section.
+        configPanelVC.overlayPreviewPanel.onRadialOverlaySizeChanged = { [weak self] size in
+            self?.onRadialOverlaySizeChanged?(size)
         }
 
         // Spawn real floating overlay from playground
@@ -153,6 +154,11 @@ final class SettingsWindowController: NSWindowController {
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func selectSection(_ section: SettingsSection) {
+        sidebarVC.selectSection(section)
+        configPanelVC.showSection(section)
     }
 
     func updateConnection(_ isConnected: Bool) {
@@ -196,8 +202,11 @@ final class SettingsWindowController: NSWindowController {
     }
 
     func updateRadialLabels(_ labels: RadialLabels) {
-        configPanelVC.trackpadPanel.updateRadialLabels(labels)
         configPanelVC.overlayPreviewPanel.updateRadialLabels(labels)
+    }
+
+    func updateRadialOverlaySize(_ size: CGFloat) {
+        configPanelVC.overlayPreviewPanel.updateRadialOverlaySize(size)
     }
 
     // Stub methods for status updates not yet wired to panels
