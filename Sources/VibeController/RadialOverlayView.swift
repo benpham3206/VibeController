@@ -11,9 +11,18 @@ final class RadialOverlayView: NSView {
         didSet { needsDisplay = true }
     }
 
-    private let outerRadius: CGFloat = 100
-    private let innerRadius: CGFloat = 38
-    private let gapRadius: CGFloat = 42
+    /// Outer radius in points. All other radii are computed proportionally so
+    /// the overlay scales as a single unit.
+    var overlaySize: CGFloat = AppConfiguration.defaultRadialOverlaySize {
+        didSet {
+            invalidateIntrinsicContentSize()
+            needsDisplay = true
+        }
+    }
+
+    private var outerRadius: CGFloat { overlaySize }
+    private var gapRadius: CGFloat { overlaySize * 0.42 }
+    private var innerRadius: CGFloat { overlaySize * 0.38 }
 
     private struct Sector {
         let button: RemoteButton
@@ -101,6 +110,8 @@ final class RadialOverlayView: NSView {
     }
 
     private func drawLabel(_ text: String, in sector: Sector, center: CGPoint) {
+        guard !text.isEmpty else { return }
+
         let midDeg = midAngle(start: sector.startDeg, end: sector.endDeg)
         let midRad = midDeg * .pi / 180
         let labelRadius = (gapRadius + outerRadius - 2) / 2
@@ -109,20 +120,75 @@ final class RadialOverlayView: NSView {
             y: center.y + labelRadius * sin(midRad)
         )
 
+        // Compute an inscribed rectangle inside the annular wedge at the
+        // label centre. Width is limited by the chord length at `labelRadius`
+        // (with some padding); height by the wedge thickness. This keeps text
+        // from leaking into the neighbouring sector or clipping against the
+        // inner/outer radii.
+        let sweep = abs(sector.endDeg - sector.startDeg)
+        let halfSweepRad = (sweep / 2) * .pi / 180
+        let maxWidth = max(24, (2 * labelRadius * sin(halfSweepRad)) - 14)
+        let maxHeight = max(18, (outerRadius - 2 - gapRadius) - 10)
+
         let isHighlighted = highlightedDirection == sector.button
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 13, weight: isHighlighted ? .bold : .medium),
-            .foregroundColor: NSColor.white
+
+        // Auto-shrink: try progressively smaller font sizes until the wrapped
+        // text fits inside (maxWidth × maxHeight). Bail to the smallest size
+        // with truncation if nothing fits.
+        let fontSizes: [CGFloat] = [14, 13, 12, 11, 10, 9]
+        var chosenFont: NSFont = .systemFont(ofSize: 9, weight: .medium)
+        var chosenBounds = CGSize.zero
+        var truncate = false
+
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
+        paragraph.lineBreakMode = .byWordWrapping
+
+        for size in fontSizes {
+            let font = NSFont.systemFont(ofSize: size, weight: isHighlighted ? .bold : .medium)
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: font,
+                .foregroundColor: NSColor.white,
+                .paragraphStyle: paragraph
+            ]
+            let attr = NSAttributedString(string: text, attributes: attrs)
+            let bounding = attr.boundingRect(
+                with: CGSize(width: maxWidth, height: .greatestFiniteMagnitude),
+                options: [.usesLineFragmentOrigin, .usesFontLeading]
+            )
+            if bounding.height <= maxHeight {
+                chosenFont = font
+                chosenBounds = bounding.size
+                break
+            }
+            chosenFont = font
+            chosenBounds = bounding.size
+        }
+
+        if chosenBounds.height > maxHeight {
+            truncate = true
+        }
+
+        let finalParagraph = NSMutableParagraphStyle()
+        finalParagraph.alignment = .center
+        finalParagraph.lineBreakMode = truncate ? .byTruncatingTail : .byWordWrapping
+
+        let finalAttrs: [NSAttributedString.Key: Any] = [
+            .font: chosenFont,
+            .foregroundColor: NSColor.white,
+            .paragraphStyle: finalParagraph
         ]
-        let attrString = NSAttributedString(string: text, attributes: attrs)
-        let size = attrString.size()
+        let finalAttr = NSAttributedString(string: text, attributes: finalAttrs)
+
+        let drawWidth = min(chosenBounds.width, maxWidth)
+        let drawHeight = min(chosenBounds.height, maxHeight)
         let drawRect = NSRect(
-            x: labelCenter.x - size.width / 2,
-            y: labelCenter.y - size.height / 2,
-            width: size.width,
-            height: size.height
+            x: labelCenter.x - drawWidth / 2,
+            y: labelCenter.y - drawHeight / 2,
+            width: drawWidth,
+            height: drawHeight
         )
-        attrString.draw(in: drawRect)
+        finalAttr.draw(with: drawRect, options: [.usesLineFragmentOrigin, .usesFontLeading])
     }
 
     private func annularSectorPath(center: CGPoint, innerR: CGFloat, outerR: CGFloat,

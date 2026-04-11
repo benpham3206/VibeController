@@ -151,7 +151,8 @@ final class RemoteInputCoordinator: RemoteSurfaceMonitorDelegate {
         radialOverlayActive = true
         radialOverlayController?.show(
             at: NSEvent.mouseLocation,
-            labels: configuration.radialLabels
+            labels: configuration.radialLabels,
+            size: configuration.radialOverlaySize
         )
         AppLogger.shared.log("coordinator", "radial overlay spawned from playground")
     }
@@ -160,7 +161,26 @@ final class RemoteInputCoordinator: RemoteSurfaceMonitorDelegate {
         configuration.radialLabels = labels
         configurationStore.save(configuration)
         onConfigurationChanged?(configuration)
-        AppLogger.shared.log("coordinator", "radial labels updated")
+        AppLogger.shared.log(
+            "coordinator",
+            "radial labels updated",
+            metadata: ["pressReturnAfterPaste": String(labels.pressReturnAfterPaste)]
+        )
+    }
+
+    func updateRadialOverlaySize(_ size: CGFloat) {
+        let clamped = min(
+            max(size, AppConfiguration.minimumRadialOverlaySize),
+            AppConfiguration.maximumRadialOverlaySize
+        )
+        configuration.radialOverlaySize = clamped
+        configurationStore.save(configuration)
+        onConfigurationChanged?(configuration)
+        AppLogger.shared.log(
+            "coordinator",
+            "radial overlay size updated",
+            metadata: ["size": String(format: "%.0f", clamped)]
+        )
     }
 
     func updateRingBehavior(_ behavior: RingBehavior) {
@@ -457,7 +477,8 @@ final class RemoteInputCoordinator: RemoteSurfaceMonitorDelegate {
             radialOverlayActive = true
             radialOverlayController?.show(
                 at: NSEvent.mouseLocation,
-                labels: configuration.radialLabels
+                labels: configuration.radialLabels,
+                size: configuration.radialOverlaySize
             )
             AppLogger.shared.log("coordinator", "radial overlay activated", metadata: ["button": button.rawValue])
             return

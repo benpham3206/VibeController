@@ -18,9 +18,10 @@ final class RadialOverlayController {
         self.actionDispatcher = actionDispatcher
     }
 
-    func show(at screenPoint: NSPoint, labels: RadialLabels) {
+    func show(at screenPoint: NSPoint, labels: RadialLabels, size: CGFloat) {
         guard state == .idle else { return }
         currentLabels = labels
+        panel.applySize(size)
         panel.overlayView.labels = labels
         panel.overlayView.highlightedDirection = nil
 
@@ -38,26 +39,38 @@ final class RadialOverlayController {
         AppLogger.shared.log(
             "overlay",
             "radial overlay shown",
-            metadata: ["x": String(Int(screenPoint.x)), "y": String(Int(screenPoint.y))]
+            metadata: [
+                "x": String(Int(screenPoint.x)),
+                "y": String(Int(screenPoint.y)),
+                "size": String(format: "%.0f", size)
+            ]
         )
     }
 
     func selectDirection(_ button: RemoteButton) {
         guard state == .visible else { return }
-        guard let text = currentLabels.text(for: button) else { return }
+        guard let entry = currentLabels.entry(for: button) else { return }
 
         state = .dismissing
         panel.overlayView.highlightedDirection = button
 
+        let pressReturn = currentLabels.pressReturnAfterPaste
         AppLogger.shared.log(
             "overlay",
             "radial overlay selection",
-            metadata: ["direction": button.rawValue, "text": text]
+            metadata: [
+                "direction": button.rawValue,
+                "shortLabel": entry.shortLabel,
+                "contentChars": String(entry.content.count),
+                "pressReturnAfterPaste": String(pressReturn)
+            ]
         )
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
             guard let self else { return }
-            self.actionDispatcher.pasteText(text)
+            if !entry.content.isEmpty {
+                self.actionDispatcher.pasteText(entry.content, thenPressReturn: pressReturn)
+            }
             self.animateDismiss()
         }
     }
