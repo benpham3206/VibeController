@@ -293,7 +293,8 @@ private final class MappingCellView: NSTableCellView {
         let groups: [(String, [ButtonActionKind])] = [
             ("MOUSE", [.leftClick, .rightClick, .scrollUp, .scrollDown]),
             ("MEDIA", [.playPause, .nextTrack, .previousTrack, .volumeUp, .volumeDown]),
-            ("SYSTEM", [.missionControl, .dictation, .space, .escape]),
+            ("SYSTEM", [.missionControl, .dictation, .space, .escape, .returnKey]),
+            ("ARROWS", [.arrowUp, .arrowDown, .arrowLeft, .arrowRight]),
             ("KEYBOARD", [.keyboardShortcut]),
             ("OVERLAY", [.radialOverlay])
         ]

@@ -60,6 +60,11 @@ enum ButtonActionKind: String, CaseIterable, Codable {
     case dictation
     case space
     case escape
+    case returnKey
+    case arrowUp
+    case arrowDown
+    case arrowLeft
+    case arrowRight
     case commandShiftD
     case playPause
     case nextTrack
@@ -90,6 +95,16 @@ enum ButtonActionKind: String, CaseIterable, Codable {
             return "Space"
         case .escape:
             return "Escape"
+        case .returnKey:
+            return "Return"
+        case .arrowUp:
+            return "Arrow Up"
+        case .arrowDown:
+            return "Arrow Down"
+        case .arrowLeft:
+            return "Arrow Left"
+        case .arrowRight:
+            return "Arrow Right"
         case .commandShiftD:
             return "Command+Shift+D"
         case .playPause:

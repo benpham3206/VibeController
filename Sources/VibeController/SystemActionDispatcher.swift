@@ -61,6 +61,16 @@ final class SystemActionDispatcher {
             return sendKeyPress(kVK_Space) ? .executed : .failed
         case .escape:
             return sendKeyPress(kVK_Escape) ? .executed : .failed
+        case .returnKey:
+            return sendKeyPress(kVK_Return) ? .executed : .failed
+        case .arrowUp:
+            return sendKeyPress(kVK_UpArrow) ? .executed : .failed
+        case .arrowDown:
+            return sendKeyPress(kVK_DownArrow) ? .executed : .failed
+        case .arrowLeft:
+            return sendKeyPress(kVK_LeftArrow) ? .executed : .failed
+        case .arrowRight:
+            return sendKeyPress(kVK_RightArrow) ? .executed : .failed
         case .commandShiftD:
             return sendKeyPress(kVK_ANSI_D, modifiers: [.maskCommand, .maskShift]) ? .executed : .failed
         case .playPause:
@@ -235,6 +245,20 @@ final class SystemActionDispatcher {
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
 
+        // Log the OS-level frontmost app RIGHT BEFORE posting the paste
+        // CGEvent, so we can diagnose cases where the paste lands in the
+        // wrong target. This is the app that will receive the Cmd+V keystroke.
+        let front = NSWorkspace.shared.frontmostApplication
+        AppLogger.shared.log(
+            "dispatch",
+            "paste target frontmost",
+            metadata: [
+                "bundleId": front?.bundleIdentifier ?? "nil",
+                "localizedName": front?.localizedName ?? "nil",
+                "pid": front.map { String($0.processIdentifier) } ?? "nil"
+            ]
+        )
+
         let success = sendKeyPress(kVK_ANSI_V, modifiers: .maskCommand)
 
         // Give the foreground app a beat to commit the paste before we fire
@@ -308,7 +332,7 @@ final class SystemActionDispatcher {
 
     private func mappingRequiresAccessibility(_ kind: ButtonActionKind) -> Bool {
         switch kind {
-        case .dictation, .space, .escape, .commandShiftD, .keyboardShortcut, .radialOverlay:
+        case .dictation, .space, .escape, .returnKey, .arrowUp, .arrowDown, .arrowLeft, .arrowRight, .commandShiftD, .keyboardShortcut, .radialOverlay:
             return true
         default:
             return false
