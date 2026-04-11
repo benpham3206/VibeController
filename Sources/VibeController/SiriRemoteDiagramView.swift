@@ -78,9 +78,14 @@ final class SiriRemoteDiagramView: NSView {
         regions.removeAll()
         let b = bounds
 
-        // Body dimensions — slim capsule, real remote is ~1:3.9 aspect ratio
-        let bodyW: CGFloat = min(b.width - 40, 106)
+        // Body dimensions — fixed size, centered in the view. The remote does
+        // NOT scale with the window; it stays the same regardless of container.
+        let bodyW: CGFloat = 106
+        let bodyH: CGFloat = bodyW * 3.9
         let bodyX = (b.width - bodyW) / 2
+        let bodyBottom = (b.height - bodyH) / 2
+        let bodyTop = bodyBottom + bodyH
+        let bodyRect = NSRect(x: bodyX, y: bodyBottom, width: bodyW, height: bodyH)
 
         // Proportional constants based on body width
         let btnDia: CGFloat = bodyW * 0.355   // circle button diameter
@@ -92,22 +97,14 @@ final class SiriRemoteDiagramView: NSView {
         let powerDia: CGFloat = bodyW * 0.155
 
         // Volume pill: spans rows 2+3 height on the RIGHT side
-        // Vol pill width = btnDia, height = btnDia*2 + rowGap
         let volPillW = btnDia
         let volPillH = btnDia * 2 + rowGap
 
-        // Layout: body top is near top of view, body is tall (aspect ~1:4)
-        // Content height = topPad + powerRow + trackpad + rows + bottomPad
-        let topPad: CGFloat = 14
-        let afterPowerGap: CGFloat = 10
+        // Layout pads — all proportional to bodyW, so the remote keeps its
+        // physical proportions as the container grows.
+        let topPad: CGFloat = bodyW * 0.13
+        let afterPowerGap: CGFloat = bodyW * 0.09
         let afterTpGap: CGFloat = rowGap
-        let bottomPad: CGFloat = b.height * 0.22  // ~22% of panel height below buttons (lightning connector area)
-        let contentH = topPad + powerDia + afterPowerGap + tpDia + afterTpGap + btnDia + rowGap + volPillH + bottomPad
-        let clampedH = min(contentH, b.height - 24)
-
-        let bodyTop = b.height - 14
-        let bodyBottom = bodyTop - clampedH
-        let bodyRect = NSRect(x: bodyX, y: bodyBottom, width: bodyW, height: clampedH)
 
         // Cursor: starts at body top, moves downward (AppKit Y is bottom-up)
         var cursor = bodyTop
@@ -198,15 +195,35 @@ final class SiriRemoteDiagramView: NSView {
         // ── Row 3: Mute circle (LEFT) aligned with bottom of vol pill ──
         let muteY = cursor - btnDia
         let muteRect = NSRect(x: leftColX, y: muteY, width: btnDia, height: btnDia)
-        regions.append(Region(button: .siri, path: NSBezierPath(ovalIn: muteRect),
+        regions.append(Region(button: .mute, path: NSBezierPath(ovalIn: muteRect),
                                label: "Mute", labelRect: labelCenter(muteRect)))
 
-        // Store volPillPath for drawing
+        // Siri/mic bulge: elongated pill protrusion on the right edge of the
+        // body, spanning roughly the vertical height of the trackpad — matches
+        // the physical Siri Remote (2nd gen+). Taller than wide, fully rounded.
+        let bulgeW: CGFloat = bodyW * 0.04           // shallow depth off the edge
+        let bulgeH: CGFloat = tpDia * 0.35           // medium pill alongside trackpad
+        let bulgeX: CGFloat = bodyRect.maxX - 1      // overlap body edge by 1pt to merge
+        let bulgeCY: CGFloat = tpCy + tpDia * 0.05   // slightly above trackpad center
+        let bulgeY: CGFloat = bulgeCY - bulgeH / 2
+        let bulgeRect = NSRect(x: bulgeX, y: bulgeY, width: bulgeW, height: bulgeH)
+        let bulgePath = NSBezierPath(
+            roundedRect: bulgeRect,
+            xRadius: bulgeW,
+            yRadius: bulgeW
+        )
+        // Hit region for Siri button (the bulge itself)
+        regions.append(Region(button: .siri, path: bulgePath,
+                               label: "", labelRect: .zero))
+
+        // Store paths for drawing
         _volPillPath = volPillPath
         _bodyRect = bodyRect
         _tpCenter = tpCenter
         _tpRadius = tpRadius
         _innerRadius = innerRadius
+        _siriBulgeRect = bulgeRect
+        _siriBulgePath = bulgePath
     }
 
     // Stored geometry for draw()
@@ -215,6 +232,8 @@ final class SiriRemoteDiagramView: NSView {
     private var _tpRadius: CGFloat = 0
     private var _innerRadius: CGFloat = 0
     private var _volPillPath: NSBezierPath = NSBezierPath()
+    private var _siriBulgeRect: NSRect = .zero
+    private var _siriBulgePath: NSBezierPath = NSBezierPath()
 
     // MARK: - Drawing
 
@@ -223,8 +242,16 @@ final class SiriRemoteDiagramView: NSView {
 
         let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
 
-        // Body — silver aluminum, drop shadow to pop off background
+        // Body + Siri bulge — silver aluminum, drop shadow to pop off background.
+        // Union both paths into one CGPath so the drop shadow and edge stroke
+        // wrap cleanly around the bulge instead of showing a seam.
         let bodyPath = NSBezierPath(roundedRect: _bodyRect, xRadius: 20, yRadius: 20)
+        let bodyCombined = CGMutablePath()
+        bodyCombined.addPath(bodyPath.compatCGPath)
+        if !_siriBulgePath.isEmpty {
+            bodyCombined.addPath(_siriBulgePath.compatCGPath)
+        }
+
         let ctx = NSGraphicsContext.current
         ctx?.saveGraphicsState()
         let shadow = NSShadow()
@@ -233,15 +260,29 @@ final class SiriRemoteDiagramView: NSView {
         shadow.shadowBlurRadius = 12
         shadow.set()
         // Light silver body — same color in both modes to simulate physical aluminum
-        NSColor(white: isDark ? 0.72 : 0.88, alpha: 1).setFill()
-        bodyPath.fill()
+        let bodyFill = NSColor(white: isDark ? 0.72 : 0.88, alpha: 1)
+        bodyFill.setFill()
+        if let cg = ctx?.cgContext {
+            cg.addPath(bodyCombined)
+            cg.fillPath(using: .evenOdd)
+        } else {
+            bodyPath.fill()
+            _siriBulgePath.fill()
+        }
         ctx?.restoreGraphicsState()
-        // Edge highlight stroke
-        NSColor(white: isDark ? 0.88 : 0.96, alpha: 0.9).setStroke()
-        bodyPath.lineWidth = 1
-        bodyPath.stroke()
+        // Edge highlight stroke (wraps body + bulge seamlessly)
+        let edgeStroke = NSColor(white: isDark ? 0.88 : 0.96, alpha: 0.9)
+        edgeStroke.setStroke()
+        if let cg = ctx?.cgContext {
+            cg.addPath(bodyCombined)
+            cg.setLineWidth(1)
+            cg.strokePath()
+        } else {
+            bodyPath.lineWidth = 1
+            bodyPath.stroke()
+        }
 
-        // Volume pill background (drawn before regions so hit-region labels render on top)
+// Volume pill background (drawn before regions so hit-region labels render on top)
         if !_volPillPath.isEmpty {
             NSColor(white: 0.14, alpha: 1).setFill()
             _volPillPath.fill()
@@ -278,33 +319,37 @@ final class SiriRemoteDiagramView: NSView {
             let isPressed = pressedButtons.contains(region.button)
             let isRingOrSelect = [RemoteButton.ringUp, .ringDown, .ringLeft, .ringRight, .select].contains(region.button)
             let isPowerBtn = region.button == .power
+            let isVolume = region.button == .volumeUp || region.button == .volumeDown
 
             if isPressed {
                 NSColor.controlAccentColor.setFill()
+                region.path.fill()
             } else if isSelected {
                 NSColor.controlAccentColor.withAlphaComponent(0.40).setFill()
-            } else if isRingOrSelect {
-                NSColor.clear.setFill()  // sits on trackpad background
+                region.path.fill()
+            } else if isRingOrSelect || isVolume {
+                // Ring/select sit on the trackpad background; volume halves sit
+                // on the pill background — no per-region fill needed.
             } else if isPowerBtn {
                 NSColor(white: 0.14, alpha: 1).setFill()  // dark circle like real remote
+                region.path.fill()
             } else {
                 // Button circles — dark charcoal like real remote
                 NSColor(white: 0.14, alpha: 1).setFill()
+                region.path.fill()
             }
-
-            region.path.fill()
 
             if isSelected || isPressed {
                 NSColor.controlAccentColor.setStroke()
                 region.path.lineWidth = 2
-            } else if isRingOrSelect {
-                NSColor.clear.setStroke()
-                region.path.lineWidth = 0
+                region.path.stroke()
+            } else if isRingOrSelect || isVolume {
+                // No border — inherits the container (trackpad or pill) look.
             } else {
                 NSColor(white: 0.28, alpha: 1).setStroke()
                 region.path.lineWidth = 0.5
+                region.path.stroke()
             }
-            region.path.stroke()
 
             // Label — SF Symbol if available, else text fallback
             let labelColor: NSColor
@@ -366,7 +411,8 @@ final class SiriRemoteDiagramView: NSView {
         case .playPause:   return "playpause.fill"
         case .volumeUp:    return "plus"
         case .volumeDown:  return "minus"
-        case .siri:        return "speaker.slash.fill"
+        case .siri:        return nil   // bulge protrusion — no icon
+        case .mute:        return "speaker.slash.fill"
         case .ringUp:      return "chevron.up"
         case .ringDown:    return "chevron.down"
         case .ringLeft:    return "chevron.left"
@@ -406,5 +452,32 @@ final class SiriRemoteDiagramView: NSView {
 
     private func labelCenter(_ rect: NSRect) -> NSRect {
         NSRect(x: rect.midX - 20, y: rect.midY - 8, width: 40, height: 16)
+    }
+}
+
+private extension NSBezierPath {
+    // Manual NSBezierPath -> CGPath converter. `NSBezierPath.cgPath` is macOS 14+,
+    // and VibeController targets macOS 13, so we walk the elements ourselves.
+    var compatCGPath: CGPath {
+        let path = CGMutablePath()
+        var points = [NSPoint](repeating: .zero, count: 3)
+        for i in 0..<elementCount {
+            let type = element(at: i, associatedPoints: &points)
+            switch type {
+            case .moveTo:
+                path.move(to: points[0])
+            case .lineTo:
+                path.addLine(to: points[0])
+            case .curveTo:
+                path.addCurve(to: points[2], control1: points[0], control2: points[1])
+            case .closePath:
+                path.closeSubpath()
+            default:
+                // .cubicCurveTo / .quadraticCurveTo (macOS 14+) — fall through;
+                // NSBezierPath roundedRect/arcs we use only emit .moveTo/.lineTo/.curveTo/.closePath.
+                continue
+            }
+        }
+        return path
     }
 }

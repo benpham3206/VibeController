@@ -56,7 +56,18 @@ final class HIDRemoteMonitor {
         let result = IOHIDDeviceOpen(device, IOOptionBits(kIOHIDOptionsTypeSeizeDevice))
         let fallbackNeeded = result != kIOReturnSuccess
         if fallbackNeeded {
-            _ = IOHIDDeviceOpen(device, IOOptionBits(kIOHIDOptionsTypeNone))
+            let fallback = IOHIDDeviceOpen(device, IOOptionBits(kIOHIDOptionsTypeNone))
+            AppLogger.shared.log(
+                "hid",
+                "exclusive seize failed, falling back to shared mode",
+                metadata: [
+                    "seizeResult": String(format: "0x%x", result),
+                    "fallbackResult": String(format: "0x%x", fallback),
+                    "note": "buttons will still reach macOS (Siri/Spotlight/etc)"
+                ]
+            )
+        } else {
+            AppLogger.shared.log("hid", "seized device exclusively")
         }
 
         IOHIDDeviceRegisterInputValueCallback(device, inputValueCallback, Unmanaged.passUnretained(self).toOpaque())
@@ -211,6 +222,8 @@ final class HIDRemoteMonitor {
             return .volumeUp
         case (0x0C, 0xEA):
             return .volumeDown
+        case (0x0C, 0xE2):
+            return .mute
         default:
             return nil
         }

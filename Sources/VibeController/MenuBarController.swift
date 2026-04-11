@@ -245,6 +245,8 @@ final class MenuBarController: NSObject {
             return "TV Button"
         case .siri:
             return "Siri Button"
+        case .mute:
+            return "Mute Button"
         case .power:
             return "Power Button"
         case .ringUp:

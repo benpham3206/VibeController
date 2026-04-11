@@ -16,7 +16,7 @@ final class ButtonsMappingPanelViewController: NSViewController, NSTableViewData
 
     private let rows: [RowItem] = [
         .button(.tv), .button(.menu), .button(.select), .button(.playPause),
-        .button(.volumeUp), .button(.volumeDown), .button(.siri), .button(.power),
+        .button(.volumeUp), .button(.volumeDown), .button(.mute), .button(.siri), .button(.power),
         .sectionHeader("RING (trackpad edge zones)"),
         .button(.ringUp), .button(.ringDown), .button(.ringLeft), .button(.ringRight)
     ]
@@ -41,6 +41,7 @@ final class ButtonsMappingPanelViewController: NSViewController, NSTableViewData
         case .volumeDown: return "Volume Down"
         case .tv: return "TV / Home"
         case .siri: return "Siri"
+        case .mute: return "Mute"
         case .power: return "Power"
         case .ringUp: return "Ring Up"
         case .ringDown: return "Ring Down"
