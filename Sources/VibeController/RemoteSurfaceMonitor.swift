@@ -36,6 +36,7 @@ final class RemoteSurfaceMonitor {
     private var ringClickEmittedForCurrentTouch = false
     private var lastSuppressedRingZone: RemoteButton?
     private var motionActivatedForCurrentTouch = false
+    private var motionActivationTimestamp: Double?
     private let ringCandidateTravelThreshold: CGFloat = 0.07
     private let ringPressDebounceInterval: Double = 0.20
     private let centerDeadZoneRadius: CGFloat = 0.14
@@ -43,6 +44,20 @@ final class RemoteSurfaceMonitor {
     private let ringClickDeltaZThreshold: CGFloat = 0.10
     private let motionActivationDistance: CGFloat = 0.018
     private let maximumMotionDeltaPerFrame: CGFloat = 0.12
+    // Hard per-frame clamp for dispatched deltas. Any single multitouch frame
+    // that moves more than this gets clipped to this magnitude. At the default
+    // 5x cursor scale this caps a single frame at roughly 38px of cursor
+    // movement, which is the upper bound of what a real finger can realistically
+    // deliver in one 60-90Hz frame on the tiny Siri Remote trackpad. Anything
+    // above is almost always a driver glitch or finger settle/recommit.
+    private let maximumDispatchDeltaPerFrame: CGFloat = 0.015
+    // After the activation threshold is crossed, cap cursor deltas more
+    // aggressively for a short warmup window so the first few post-activation
+    // frames cannot dispatch a full-scale jump. Clamp instead of drop so we
+    // never lose real intent — the frame is just gentler.
+    private let motionWarmupDuration: Double = 0.10
+    private let warmupDispatchCeiling: CGFloat = 0.006
+    private var framesSinceActivation = 0
     private let reconnectInterval: TimeInterval = 2.0
     private let fastReconnectInterval: TimeInterval = 0.5
     private let fastReconnectAttemptCount = 8
@@ -147,6 +162,8 @@ final class RemoteSurfaceMonitor {
             ringClickEmittedForCurrentTouch = false
             lastSuppressedRingZone = nil
             motionActivatedForCurrentTouch = false
+            motionActivationTimestamp = nil
+            framesSinceActivation = 0
             AppLogger.shared.log("surface", "touch session ended")
             emitRingTapIfNeeded()
             delegate?.remoteSurfaceMonitorDidEndTouch()
@@ -166,6 +183,8 @@ final class RemoteSurfaceMonitor {
             touchStartTimestamp = timestamp
             maximumDistanceFromStart = 0
             motionActivatedForCurrentTouch = false
+            motionActivationTimestamp = nil
+            framesSinceActivation = 0
             ringCandidate = effectiveRingBehavior == .ringActions ? classifyRingZone(for: point) : nil
             if let ringCandidate {
                 ringCandidateBaselineZ = zTotal
@@ -239,11 +258,13 @@ final class RemoteSurfaceMonitor {
             )
         }
 
-        defer {
-            lastPoint = point
+        // `lastPoint` is updated explicitly at each trusted return path below
+        // (not via defer) so that rejected spike frames do not corrupt the
+        // anchor against which the next real frame computes its delta.
+        guard let lastPoint else {
+            self.lastPoint = point
+            return
         }
-
-        guard let lastPoint else { return }
         let deltaX = point.x - lastPoint.x
         let deltaY = point.y - lastPoint.y
         let deltaMagnitude = hypot(deltaX, deltaY)
@@ -258,10 +279,15 @@ final class RemoteSurfaceMonitor {
         )
 
         if ringCandidate != nil {
+            // Ring candidate gesture — trust the sample so that when the
+            // candidate later cancels the next frame computes against a
+            // recent position.
+            self.lastPoint = point
             return
         }
         if effectiveRingBehavior == .disabled, touches.count == 1, currentRingZone != nil {
             AppLogger.shared.log("surface", "motion skipped because ring is disabled")
+            self.lastPoint = point
             return
         }
         if !motionActivatedForCurrentTouch {
@@ -274,10 +300,13 @@ final class RemoteSurfaceMonitor {
                         "threshold": String(format: "%.5f", motionActivationDistance)
                     ]
                 )
+                self.lastPoint = point
                 return
             }
             let activationTravel = maximumDistanceFromStart
             motionActivatedForCurrentTouch = true
+            motionActivationTimestamp = timestamp
+            framesSinceActivation = 0
             touchStartPoint = point
             maximumDistanceFromStart = 0
             self.lastPoint = point
@@ -291,6 +320,13 @@ final class RemoteSurfaceMonitor {
             return
         }
         guard deltaMagnitude <= maximumMotionDeltaPerFrame else {
+            // Do NOT update lastPoint here. Treat the spike frame as "did not
+            // happen" and keep lastPoint anchored at the last good position so
+            // the next real frame computes a delta against the last sane point.
+            // Previously we updated lastPoint which caused the frame AFTER a
+            // spike to dispatch a bogus "correction back to reality" delta —
+            // that was the actual source of mid-gesture cursor jumps after
+            // multitouch driver glitches.
             AppLogger.shared.log(
                 "surface",
                 "motion spike ignored",
@@ -301,7 +337,6 @@ final class RemoteSurfaceMonitor {
                     "threshold": String(format: "%.5f", maximumMotionDeltaPerFrame)
                 ]
             )
-            self.lastPoint = point
             return
         }
         if effectiveRingBehavior == .ringActions, touches.count == 1, let currentRingZone {
@@ -312,9 +347,58 @@ final class RemoteSurfaceMonitor {
                     "ringZone": currentRingZone.rawValue
                 ]
             )
+            self.lastPoint = point
             return
         }
-        delegate?.remoteSurfaceMonitorDidDetectMotion(deltaX: deltaX, deltaY: deltaY, fingerCount: touches.count)
+
+        framesSinceActivation += 1
+
+        // Compute a per-frame dispatch ceiling. Outside the warmup window the
+        // ceiling is `maximumDispatchDeltaPerFrame`; during warmup (~100ms
+        // right after activation) it starts at the stricter `warmupDispatchCeiling`
+        // to prevent a full-scale jump on the first frame after the activation
+        // gate opens, and relaxes linearly back to the normal ceiling by the
+        // end of the warmup window.
+        var dispatchCeiling = maximumDispatchDeltaPerFrame
+        var warmupRamp: Double = 1.0
+        var warmupElapsed: Double = 0
+        if let activationTs = motionActivationTimestamp {
+            let elapsed = timestamp - activationTs
+            warmupElapsed = elapsed
+            if elapsed < motionWarmupDuration {
+                warmupRamp = max(0, min(1, elapsed / motionWarmupDuration))
+                let range = maximumDispatchDeltaPerFrame - warmupDispatchCeiling
+                dispatchCeiling = warmupDispatchCeiling + range * CGFloat(warmupRamp)
+            }
+        }
+
+        var dispatchDeltaX = deltaX
+        var dispatchDeltaY = deltaY
+        let magnitude = hypot(dispatchDeltaX, dispatchDeltaY)
+        if magnitude > dispatchCeiling, magnitude > 0 {
+            let scale = dispatchCeiling / magnitude
+            dispatchDeltaX *= scale
+            dispatchDeltaY *= scale
+            AppLogger.shared.log(
+                "surface",
+                "motion clamped",
+                metadata: [
+                    "framesSinceActivation": String(framesSinceActivation),
+                    "warmupElapsed": String(format: "%.3f", warmupElapsed),
+                    "warmupRamp": String(format: "%.2f", warmupRamp),
+                    "ceiling": String(format: "%.5f", dispatchCeiling),
+                    "rawMagnitude": String(format: "%.5f", magnitude),
+                    "rawDx": String(format: "%.5f", deltaX),
+                    "rawDy": String(format: "%.5f", deltaY),
+                    "outDx": String(format: "%.5f", dispatchDeltaX),
+                    "outDy": String(format: "%.5f", dispatchDeltaY)
+                ]
+            )
+        }
+
+        // Trusted sample — update the anchor for the next frame.
+        self.lastPoint = point
+        delegate?.remoteSurfaceMonitorDidDetectMotion(deltaX: dispatchDeltaX, deltaY: dispatchDeltaY, fingerCount: touches.count)
     }
 
     private func detachCurrentDevice(reason: String) {
