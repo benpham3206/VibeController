@@ -9,6 +9,11 @@ final class ConfigurationPanelViewController: NSViewController {
     let permissionsPanel = PermissionsPanelViewController()
     let bluetoothPanel = BluetoothPanelViewController()
     let overlayPreviewPanel = RadialOverlayPlaygroundViewController()
+    /// Installed by the app delegate once the override provider and paste
+    /// sink are available. Nil until then - if a user selects .developer
+    /// before install, the section shows a placeholder "not available" panel.
+    var debugPanel: DebugPanelViewController?
+    private let developerPlaceholderPanel = DebugPlaceholderViewController()
 
     private let titleLabel = NSTextField(labelWithString: "Buttons")
     private let subtitleLabel = NSTextField(labelWithString: "Assign actions to each remote button")
@@ -163,6 +168,10 @@ final class ConfigurationPanelViewController: NSViewController {
             titleText = "Radial Overlay"
             subtitleText = section.sectionDescription
             targetVC = overlayPreviewPanel
+        case .developer:
+            titleText = "Developer"
+            subtitleText = section.sectionDescription
+            targetVC = debugPanel ?? developerPlaceholderPanel
         }
 
         titleLabel.stringValue = titleText
@@ -218,5 +227,27 @@ final class ConfigurationPanelViewController: NSViewController {
 
     @objc private func exportTapped() {
         onExportConfig?()
+    }
+}
+
+/// Shown when the Developer section is selected before the app delegate has
+/// installed the real `DebugPanelViewController`. Should never be visible in
+/// the shipping app.
+@MainActor
+private final class DebugPlaceholderViewController: NSViewController {
+    override func loadView() {
+        let label = NSTextField(labelWithString: "Developer panel not installed.")
+        label.font = .systemFont(ofSize: 12)
+        label.textColor = .secondaryLabelColor
+        label.translatesAutoresizingMaskIntoConstraints = false
+
+        let container = NSView()
+        container.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 24),
+            label.topAnchor.constraint(equalTo: container.topAnchor, constant: 20)
+        ])
+        view = container
     }
 }

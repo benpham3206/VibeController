@@ -1,7 +1,7 @@
 import AppKit
 
 enum SettingsSection: CaseIterable {
-    case buttons, trackpad, radialOverlay, permissions, bluetooth
+    case buttons, trackpad, radialOverlay, permissions, bluetooth, developer
 
     var title: String {
         switch self {
@@ -10,6 +10,7 @@ enum SettingsSection: CaseIterable {
         case .radialOverlay: return "Radial Overlay"
         case .permissions: return "Permissions"
         case .bluetooth: return "Bluetooth"
+        case .developer: return "Developer"
         }
     }
 
@@ -20,6 +21,7 @@ enum SettingsSection: CaseIterable {
         case .radialOverlay: return "Configure the radial command overlay labels and appearance"
         case .permissions: return "Manage accessibility and system permissions"
         case .bluetooth: return "View and manage paired Bluetooth devices"
+        case .developer: return "Debug utilities and automated verification harness"
         }
     }
 
@@ -27,6 +29,7 @@ enum SettingsSection: CaseIterable {
         switch self {
         case .buttons, .trackpad, .radialOverlay, .permissions: return "CONFIGURATION"
         case .bluetooth: return "DEVICE"
+        case .developer: return "DEVELOPER"
         }
     }
 }
@@ -52,7 +55,9 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
         .section(.radialOverlay),
         .section(.permissions),
         .header("DEVICE"),
-        .section(.bluetooth)
+        .section(.bluetooth),
+        .header("DEVELOPER"),
+        .section(.developer)
     ]
 
     private var selectedSection: SettingsSection = .buttons

@@ -35,7 +35,7 @@ final class SettingsWindowController: NSWindowController {
             backing: .buffered,
             defer: false
         )
-        window.title = "Apple TV Remote Settings"
+        window.title = "VibeController"
         window.minSize = NSSize(width: 860, height: 560)
         window.isRestorable = false
         window.center()
@@ -161,6 +161,12 @@ final class SettingsWindowController: NSWindowController {
         configPanelVC.showSection(section)
     }
 
+    /// Installed by the app delegate once the override provider and paste
+    /// sink are available. The Developer sidebar section routes to this VC.
+    func installDebugPanel(_ panel: DebugPanelViewController) {
+        configPanelVC.debugPanel = panel
+    }
+
     func updateConnection(_ isConnected: Bool) {
         sidebarVC.updateConnectionStatus(connected: isConnected)
     }
@@ -207,6 +213,18 @@ final class SettingsWindowController: NSWindowController {
 
     func updateRadialOverlaySize(_ size: CGFloat) {
         configPanelVC.overlayPreviewPanel.updateRadialOverlaySize(size)
+    }
+
+    /// Inject the override provider into the playground preview so it can
+    /// display the source of the live labels and expose a revert action.
+    func configureRadialOverlayOverrideProvider(_ provider: RadialLabelsOverrideProvider) {
+        configPanelVC.overlayPreviewPanel.configure(overrideProvider: provider)
+    }
+
+    /// Push the coordinator's manual labels to the playground so it can
+    /// cache them for the "revert to manual" path.
+    func updateManualRadialLabels(_ labels: RadialLabels) {
+        configPanelVC.overlayPreviewPanel.updateManualLabels(labels)
     }
 
     // Stub methods for status updates not yet wired to panels

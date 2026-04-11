@@ -27,12 +27,15 @@ final class MenuBarController: NSObject {
 
     private func configureStatusItem() {
         if let button = statusItem.button {
-            button.title = "TVR"
             if #available(macOS 11.0, *),
-               let image = NSImage(systemSymbolName: "appletvremote.gen4", accessibilityDescription: "Apple TV Remote") {
+               let image = NSImage(systemSymbolName: "appletvremote.gen4", accessibilityDescription: "VibeController") {
                 image.isTemplate = true
                 button.image = image
-                button.imagePosition = .imageLeading
+                button.imagePosition = .imageOnly
+                button.title = ""
+            } else {
+                // Fallback for macOS 10.15 where SF Symbols are unavailable.
+                button.title = "VC"
             }
         }
 
