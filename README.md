@@ -8,8 +8,8 @@ the buttons run configurable actions (clicks, media keys, keyboard shortcuts,
 Mission Control, Dictation, custom shortcuts), and a radial paste overlay lets
 you fire prewritten snippets into any focused text field.
 
-> Status: personal tool, works for me. Tested with the 2nd-gen aluminium Siri
-> Remote (A2540) on macOS 13+. Expect rough edges.
+> Status: hobby project. Tested with the 2nd-gen aluminium Siri Remote
+> (A2540) on macOS 13+. Expect rough edges.
 
 ---
 
@@ -125,8 +125,8 @@ installer which copies it into `~/Applications`:
 
 `build_app.sh` tries to sign with an Apple Development certificate so macOS
 remembers your Accessibility and Bluetooth grants across rebuilds. The default
-signing identity is hard-coded to mine (`Apple Development: Michal Pyrka`) —
-you should override it:
+signing identity baked into the script is a placeholder — override it with
+your own:
 
 ```bash
 # Use your own Developer ID:
