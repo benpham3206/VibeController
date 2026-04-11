@@ -204,6 +204,94 @@ toward a sector and release to paste that sector's contents at the cursor.
 Release near the center to cancel. Edit the sector labels and contents in
 **Settings > Radial Overlay**.
 
+### Dynamic radial labels from Claude Code
+
+The four radial overlay sectors can be driven at runtime by a
+**Claude Code Stop hook**. Claude ends each turn by including a fenced block
+tagged `radial-labels` in its final message; a Python hook script reads the
+block, writes `~/.vibecontroller/radial_labels.json`, and VibeController's
+file watcher picks it up live. Next time you spawn the overlay it shows the
+options Claude just proposed, and selecting one pastes that content into the
+focused text field (and optionally presses Return to submit).
+
+Typical use: ask Claude a question, let it answer with 4 canned responses
+("Approve / Nit / Question / Block"), then long-press Select on the remote,
+swipe toward the response you want, release — done. No typing.
+
+**Wire format** — Claude's final assistant message must contain a fenced
+block with four pipe-delimited lines, one per direction:
+
+````
+```radial-labels
+up    | Approve  | LGTM, shipping.
+right | Nit      | nit: rename X to Y
+down  | Question | why do we ...
+left  | Block    | blocking: ...
+```
+````
+
+Optional additional line inside the fence overrides the "Press Return after
+paste" toggle for this one load:
+
+```
+press-return: false
+```
+
+All four directions must be present. Content cannot contain literal newlines
+(v1 schema). If the block is missing or malformed, the hook is a silent
+no-op — Claude Code never fails because of it.
+
+**Install the hook:**
+
+1. The hook script ships with this repo at `hooks/save-radial-labels.py`.
+   Copy it to `~/.vibecontroller/hooks/save-radial-labels.py` and `chmod +x`:
+
+   ```bash
+   mkdir -p ~/.vibecontroller/hooks
+   cp hooks/save-radial-labels.py ~/.vibecontroller/hooks/save-radial-labels.py
+   chmod +x ~/.vibecontroller/hooks/save-radial-labels.py
+   ```
+
+2. Register it as a Claude Code Stop hook in `~/.claude/settings.json`:
+
+   ```json
+   {
+     "hooks": {
+       "Stop": [
+         { "matcher": "", "hooks": [
+           { "type": "command",
+             "command": "/Users/YOU/.vibecontroller/hooks/save-radial-labels.py" }
+         ]}
+       ]
+     }
+   }
+   ```
+
+   Empty `matcher` fires the hook on every Stop event. Because the hook is a
+   silent no-op when no `radial-labels` fence is present, this is safe to
+   install globally — it only writes when Claude actually produces a block.
+
+3. Ask Claude to include a `radial-labels` fence in its final message. For
+   example, as a project preamble: *"When you reach a decision point, end
+   your message with a fenced block tagged `radial-labels` listing four
+   short responses I can pick from."*
+
+**Settings > Radial Overlay** shows a live source indicator. When no
+override is active the indicator reads `source: manual`. When Claude's hook
+has written an override it switches to
+`source: override (claude-code-stop-hook, session=<id>)` in orange, and a
+**Revert to manual** button appears — click it to delete the JSON and fall
+back to your manual config.
+
+**Developer verification harness.** The hidden **Developer** sidebar section
+(only visible when `VIBECTL_AUTORUN_HARNESS=1` or when you scroll to the
+bottom of the sidebar) runs an 8-assertion end-to-end test of the full flow:
+write an override → re-read through the coordinator → show the overlay →
+select each direction → assert the paste landed in a focused `NSTextView`
+with the right change-notification pattern. Useful if you change any part of
+the paste/override path and want to prove it still works without touching
+the remote.
+
 ---
 
 ## Architecture (high level)
