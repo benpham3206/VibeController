@@ -226,6 +226,27 @@ final class RemoteInputCoordinator: RemoteSurfaceMonitorDelegate {
             return
         }
 
+        // If the overlay is already up and the user re-presses any button that
+        // is itself mapped to .radialOverlay (short press), treat that press as
+        // a dismiss. Without this guard, dispatchConfiguredMapping would just
+        // re-show the overlay, which makes the "toggle with the same button"
+        // gesture impossible. Mark the button consumed so the release edge
+        // does not fall through into the short-press dispatch below.
+        if radialOverlayActive,
+           pressed,
+           mapping(for: button, pressType: .shortPress).kind == .radialOverlay {
+            radialOverlayController?.dismiss()
+            radialOverlayActive = false
+            overlayConsumedButtons.insert(button)
+            cancelLongPress(for: button)
+            AppLogger.shared.log(
+                "coordinator",
+                "radial-overlay button press dismissed active overlay",
+                metadata: ["button": button.rawValue]
+            )
+            return
+        }
+
         // Swallow the release edge of any button whose press was consumed by
         // the overlay — otherwise the configured short-press mapping would
         // fire on release (e.g. ring-up opens an app after selecting a label).
