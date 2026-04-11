@@ -76,10 +76,14 @@ final class RemoteAppDelegate: NSObject, NSApplicationDelegate {
         settingsWindowController.onRadialLabelsChanged = { labels in
             coordinator.updateRadialLabels(labels)
         }
+        settingsWindowController.onRadialOverlaySizeChanged = { size in
+            coordinator.updateRadialOverlaySize(size)
+        }
         settingsWindowController.onSpawnRealOverlay = { [weak coordinator] in
             coordinator?.spawnRadialOverlayAtCursor()
         }
         settingsWindowController.updateRadialLabels(coordinator.configuration.radialLabels)
+        settingsWindowController.updateRadialOverlaySize(coordinator.configuration.radialOverlaySize)
         settingsWindowController.onScanBluetooth = {
             bluetoothScanner.rescan()
         }
