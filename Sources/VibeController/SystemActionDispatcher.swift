@@ -316,45 +316,14 @@ final class SystemActionDispatcher {
     }
 
     private func sendDictationShortcut() -> Bool {
-        // macOS detects the "double Fn for Dictation" shortcut at the
-        // NSEvent/flagsChanged layer, not as a keyDown event with keycode 63.
-        // So posting a regular CGEvent keyboard press with virtualKey=63 is
-        // received as a plain key press, not as a modifier-tap, and does NOT
-        // trigger Dictation.
-        //
-        // The correct approach is to post a true CGEvent flagsChanged event
-        // toggling .maskSecondaryFn. We emit the full sequence twice
-        // (Fn down -> Fn up -> Fn down -> Fn up) with a small gap so
-        // macOS sees it as two modifier taps within the double-tap window.
-        AppLogger.shared.log("dispatch", "sending dictation preset as double fn flagsChanged")
-
-        guard postFnFlagsTap() else { return false }
-        usleep(60_000) // ~60ms between taps — well under the default double-tap window
-        return postFnFlagsTap()
-    }
-
-    private func postFnFlagsTap() -> Bool {
-        guard let source = CGEventSource(stateID: .hidSystemState) else {
-            AppLogger.shared.log("dispatch", "failed to create source for fn flagsChanged")
-            return false
-        }
-        guard let down = CGEvent(source: source) else {
-            AppLogger.shared.log("dispatch", "failed to create fn flagsChanged down event")
-            return false
-        }
-        down.type = .flagsChanged
-        down.flags = .maskSecondaryFn
-        down.post(tap: .cghidEventTap)
-
-        guard let up = CGEvent(source: source) else {
-            AppLogger.shared.log("dispatch", "failed to create fn flagsChanged up event")
-            return false
-        }
-        up.type = .flagsChanged
-        up.flags = CGEventFlags(rawValue: 0)
-        up.post(tap: .cghidEventTap)
-
-        AppLogger.shared.log("dispatch", "posted fn flagsChanged tap")
-        return true
+        // Verified via in-app HID probe: pressing the physical F5/mic key on
+        // this Mac emits CGEvent keyDown/keyUp with virtual keycode 176 and
+        // flags 0x800100 (NX_NONCOALSCEDMASK 0x100 + device mask 0x800000).
+        // Posting with empty flags does NOT trigger dictation — the system
+        // detector checks the device-level flag bits, so we must replicate
+        // exactly what the hardware key emits.
+        AppLogger.shared.log("dispatch", "sending dictation preset as keycode 176 with hw flags")
+        let hardwareFlags = CGEventFlags(rawValue: 0x800100)
+        return sendKeyPress(176, modifiers: hardwareFlags)
     }
 }
