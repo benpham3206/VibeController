@@ -9,6 +9,7 @@ final class ConfigurationStore {
         static let ringBehavior = "ringBehavior"
         static let cursorScale = "cursorScale"
         static let scrollScale = "scrollScale"
+        static let radialLabels = "radialLabelsV1"
     }
 
     private let defaults: UserDefaults
@@ -75,6 +76,11 @@ final class ConfigurationStore {
             configuration.ringBehavior = ringBehavior
         }
 
+        if let radialData = defaults.data(forKey: Keys.radialLabels),
+           let radialLabels = try? JSONDecoder().decode(RadialLabels.self, from: radialData) {
+            configuration.radialLabels = radialLabels
+        }
+
         return configuration
     }
 
@@ -95,6 +101,9 @@ final class ConfigurationStore {
         defaults.set(configuration.ringBehavior.rawValue, forKey: Keys.ringBehavior)
         defaults.set(Double(configuration.cursorScale), forKey: Keys.cursorScale)
         defaults.set(Double(configuration.scrollScale), forKey: Keys.scrollScale)
+        if let radialData = try? JSONEncoder().encode(configuration.radialLabels) {
+            defaults.set(radialData, forKey: Keys.radialLabels)
+        }
     }
 
     private func legacyActionKind(for rawValue: String) -> ButtonActionKind? {
