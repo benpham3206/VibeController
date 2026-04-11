@@ -150,6 +150,11 @@ final class ConfigurationPanelViewController: NSViewController {
             titleText = "Permissions"
             subtitleText = section.sectionDescription
             targetVC = permissionsPanel
+            // Navigating to Permissions should always show the live AX trust
+            // state. Without this the badge stays whatever the app delegate
+            // pushed last (stale after the user flips the toggle in System
+            // Settings).
+            permissionsPanel.refreshTrustStatus()
         case .bluetooth:
             titleText = "Bluetooth"
             subtitleText = section.sectionDescription

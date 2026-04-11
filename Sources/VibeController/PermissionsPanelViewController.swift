@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 
 @MainActor
 final class PermissionsPanelViewController: NSViewController {
@@ -32,11 +33,28 @@ final class PermissionsPanelViewController: NSViewController {
         view = container
     }
 
+    override func viewWillAppear() {
+        super.viewWillAppear()
+        // Re-check trust state every time the panel becomes visible. Belt-
+        // and-braces with the explicit refreshTrustStatus() call in the
+        // configuration panel's showSection — this covers cases where the
+        // parent uses NSViewController's managed transitions.
+        refreshTrustStatus()
+    }
+
     // MARK: - Update
 
     func updateAccessibilityStatus(_ isTrusted: Bool) {
         statusBadge.setGranted(isTrusted)
         grantButton.isEnabled = !isTrusted
+    }
+
+    /// Hit the live AX API and update the UI. Called when the panel becomes
+    /// visible so the badge reflects the current state, not the last
+    /// app-delegate push. Public so `ConfigurationPanelViewController` can
+    /// call it explicitly during its manual section-switch flow.
+    func refreshTrustStatus() {
+        updateAccessibilityStatus(AXIsProcessTrusted())
     }
 
     // MARK: - Actions
