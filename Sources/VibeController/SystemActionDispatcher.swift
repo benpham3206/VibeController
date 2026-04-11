@@ -10,6 +10,7 @@ enum ActionDispatchResult: String {
     case failed
 }
 
+@MainActor
 final class SystemActionDispatcher {
     @discardableResult
     func perform(_ mapping: ButtonMapping, cursorController: CursorController) -> ActionDispatchResult {
@@ -227,7 +228,7 @@ final class SystemActionDispatcher {
     }
 
     @discardableResult
-    func pasteText(_ text: String) -> ActionDispatchResult {
+    func pasteText(_ text: String, thenPressReturn: Bool = false) -> ActionDispatchResult {
         let pasteboard = NSPasteboard.general
         let previousContents = pasteboard.string(forType: .string)
 
@@ -236,14 +237,36 @@ final class SystemActionDispatcher {
 
         let success = sendKeyPress(kVK_ANSI_V, modifiers: .maskCommand)
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+        // Give the foreground app a beat to commit the paste before we fire
+        // Return — posting them too close together on the same event tap can
+        // cause Return to land in the pre-paste state in some editors.
+        if success, thenPressReturn {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in
+                guard let self else { return }
+                _ = self.sendKeyPress(kVK_Return)
+                AppLogger.shared.log("dispatch", "posted return after paste")
+            }
+        }
+
+        // Restore the previous pasteboard contents after paste (and after any
+        // Return) has fired, so paste+return doesn't race the clipboard wipe.
+        let restoreDelay: TimeInterval = thenPressReturn ? 0.15 : 0.1
+        DispatchQueue.main.asyncAfter(deadline: .now() + restoreDelay) {
             if let previousContents {
                 pasteboard.clearContents()
                 pasteboard.setString(previousContents, forType: .string)
             }
         }
 
-        AppLogger.shared.log("dispatch", "pasted text", metadata: ["text": text, "success": String(success)])
+        AppLogger.shared.log(
+            "dispatch",
+            "pasted text",
+            metadata: [
+                "text": text,
+                "thenPressReturn": String(thenPressReturn),
+                "success": String(success)
+            ]
+        )
         return success ? .executed : .failed
     }
 
@@ -293,10 +316,45 @@ final class SystemActionDispatcher {
     }
 
     private func sendDictationShortcut() -> Bool {
-        AppLogger.shared.log("dispatch", "sending dictation preset as double fn press")
-        let first = sendKeyPress(63)
-        usleep(40_000)
-        let second = sendKeyPress(63)
-        return first && second
+        // macOS detects the "double Fn for Dictation" shortcut at the
+        // NSEvent/flagsChanged layer, not as a keyDown event with keycode 63.
+        // So posting a regular CGEvent keyboard press with virtualKey=63 is
+        // received as a plain key press, not as a modifier-tap, and does NOT
+        // trigger Dictation.
+        //
+        // The correct approach is to post a true CGEvent flagsChanged event
+        // toggling .maskSecondaryFn. We emit the full sequence twice
+        // (Fn down -> Fn up -> Fn down -> Fn up) with a small gap so
+        // macOS sees it as two modifier taps within the double-tap window.
+        AppLogger.shared.log("dispatch", "sending dictation preset as double fn flagsChanged")
+
+        guard postFnFlagsTap() else { return false }
+        usleep(60_000) // ~60ms between taps — well under the default double-tap window
+        return postFnFlagsTap()
+    }
+
+    private func postFnFlagsTap() -> Bool {
+        guard let source = CGEventSource(stateID: .hidSystemState) else {
+            AppLogger.shared.log("dispatch", "failed to create source for fn flagsChanged")
+            return false
+        }
+        guard let down = CGEvent(source: source) else {
+            AppLogger.shared.log("dispatch", "failed to create fn flagsChanged down event")
+            return false
+        }
+        down.type = .flagsChanged
+        down.flags = .maskSecondaryFn
+        down.post(tap: .cghidEventTap)
+
+        guard let up = CGEvent(source: source) else {
+            AppLogger.shared.log("dispatch", "failed to create fn flagsChanged up event")
+            return false
+        }
+        up.type = .flagsChanged
+        up.flags = CGEventFlags(rawValue: 0)
+        up.post(tap: .cghidEventTap)
+
+        AppLogger.shared.log("dispatch", "posted fn flagsChanged tap")
+        return true
     }
 }
