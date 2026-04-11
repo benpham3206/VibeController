@@ -14,6 +14,8 @@ final class SettingsWindowController: NSWindowController {
     var onRequestAccessibilityAccess: (() -> Void)?
     var onScanBluetooth: (() -> Void)?
     var onResetToDefaults: (() -> Void)?
+    var onRadialLabelsChanged: ((RadialLabels) -> Void)?
+    var onSpawnRealOverlay: (() -> Void)?
 
     // MARK: - Child VCs
 
@@ -124,6 +126,21 @@ final class SettingsWindowController: NSWindowController {
             self?.onScanBluetooth?()
         }
 
+        // Radial labels - from trackpad panel
+        configPanelVC.trackpadPanel.onRadialLabelsChanged = { [weak self] labels in
+            self?.onRadialLabelsChanged?(labels)
+        }
+
+        // Radial labels - from overlay preview panel
+        configPanelVC.overlayPreviewPanel.onRadialLabelsChanged = { [weak self] labels in
+            self?.onRadialLabelsChanged?(labels)
+        }
+
+        // Spawn real floating overlay from playground
+        configPanelVC.overlayPreviewPanel.onSpawnRealOverlay = { [weak self] in
+            self?.onSpawnRealOverlay?()
+        }
+
         // Config panel footer
         configPanelVC.onResetToDefaults = { [weak self] in
             self?.onResetToDefaults?()
@@ -176,6 +193,11 @@ final class SettingsWindowController: NSWindowController {
 
     func updateMappings(shortMappings: [RemoteButton: ButtonMapping], longMappings: [RemoteButton: ButtonMapping]) {
         configPanelVC.buttonsPanel.updateMappings(shortMappings: shortMappings, longMappings: longMappings)
+    }
+
+    func updateRadialLabels(_ labels: RadialLabels) {
+        configPanelVC.trackpadPanel.updateRadialLabels(labels)
+        configPanelVC.overlayPreviewPanel.updateRadialLabels(labels)
     }
 
     // Stub methods for status updates not yet wired to panels

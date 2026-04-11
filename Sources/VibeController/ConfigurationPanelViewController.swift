@@ -8,6 +8,7 @@ final class ConfigurationPanelViewController: NSViewController {
     let trackpadPanel = TrackpadPanelViewController()
     let permissionsPanel = PermissionsPanelViewController()
     let bluetoothPanel = BluetoothPanelViewController()
+    let overlayPreviewPanel = RadialOverlayPlaygroundViewController()
 
     private let titleLabel = NSTextField(labelWithString: "Buttons")
     private let subtitleLabel = NSTextField(labelWithString: "Assign actions to each remote button")
@@ -153,6 +154,10 @@ final class ConfigurationPanelViewController: NSViewController {
             titleText = "Bluetooth"
             subtitleText = section.sectionDescription
             targetVC = bluetoothPanel
+        case .overlayPreview:
+            titleText = "Overlay Preview"
+            subtitleText = section.sectionDescription
+            targetVC = overlayPreviewPanel
         }
 
         titleLabel.stringValue = titleText
