@@ -43,12 +43,20 @@ final class RemoteSurfaceMonitor {
     private let ringClickAbsoluteZThreshold: CGFloat = 0.28
     private let ringClickDeltaZThreshold: CGFloat = 0.10
     private let motionActivationDistance: CGFloat = 0.018
-    private let maximumMotionDeltaPerFrame: CGFloat = 0.12
-    // Soft per-frame dispatch ceiling. The raw-sample spike gate above
-    // (`maximumMotionDeltaPerFrame` = 0.12) already drops truly insane
-    // driver glitches; this ceiling exists only as a safety net and must
-    // be permissive enough to let real fast flicks through untouched.
-    private let maximumDispatchDeltaPerFrame: CGFloat = 0.10
+    // Hard raw-sample spike gate. Frames with per-frame normalized delta
+    // above this are discarded entirely (lastPoint stays anchored so the
+    // next frame computes against the last sane position). Must be high
+    // enough to let a genuine fast flick across the trackpad through — a
+    // hard flick at ~60Hz can easily move 0.20–0.30 of the normalized
+    // surface in one frame. Previously 0.12, which silently dropped real
+    // fast motion. Raised to 0.45 so only truly teleporting driver
+    // glitches are rejected.
+    private let maximumMotionDeltaPerFrame: CGFloat = 0.45
+    // Soft per-frame dispatch ceiling. This is the safety-net clamp that
+    // scales deltas (instead of dropping them) when they exceed the
+    // ceiling. Must stay permissive enough that fast flicks reach the
+    // cursor controller untouched.
+    private let maximumDispatchDeltaPerFrame: CGFloat = 0.35
     // After the activation threshold is crossed, cap cursor deltas more
     // aggressively for a short warmup window so the first post-activation
     // frame cannot dispatch a full-scale jump. Clamp instead of drop so
