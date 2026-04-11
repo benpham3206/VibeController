@@ -8,6 +8,7 @@ enum RemoteButton: String, CaseIterable, Hashable {
     case volumeDown
     case tv
     case siri
+    case mute
     case power
     case ringUp
     case ringDown
@@ -66,6 +67,8 @@ enum ButtonActionKind: String, CaseIterable, Codable {
     case volumeUp
     case volumeDown
     case keyboardShortcut
+    case radialOverlay
+    case runScript
 
     var title: String {
         switch self {
@@ -101,6 +104,10 @@ enum ButtonActionKind: String, CaseIterable, Codable {
             return "Volume Down"
         case .keyboardShortcut:
             return "Keyboard Shortcut"
+        case .radialOverlay:
+            return "Radial Overlay"
+        case .runScript:
+            return "Run Script"
         }
     }
 }
@@ -153,23 +160,52 @@ struct KeyboardShortcut: Codable, Hashable {
 struct ButtonMapping: Codable, Hashable {
     var kind: ButtonActionKind
     var shortcut: KeyboardShortcut?
+    var scriptPath: String?
 
-    static let none = ButtonMapping(kind: .none, shortcut: nil)
+    static let none = ButtonMapping(kind: .none, shortcut: nil, scriptPath: nil)
 
     static func preset(_ kind: ButtonActionKind) -> ButtonMapping {
-        ButtonMapping(kind: kind, shortcut: nil)
+        ButtonMapping(kind: kind, shortcut: nil, scriptPath: nil)
     }
 
     static func keyboardShortcut(_ shortcut: KeyboardShortcut) -> ButtonMapping {
-        ButtonMapping(kind: .keyboardShortcut, shortcut: shortcut)
+        ButtonMapping(kind: .keyboardShortcut, shortcut: shortcut, scriptPath: nil)
+    }
+
+    static func script(_ path: String) -> ButtonMapping {
+        ButtonMapping(kind: .runScript, shortcut: nil, scriptPath: path)
     }
 
     var title: String {
         switch kind {
         case .keyboardShortcut:
             return shortcut?.displayString ?? ButtonActionKind.keyboardShortcut.title
+        case .runScript:
+            if let scriptPath, !scriptPath.isEmpty {
+                return "Script: \((scriptPath as NSString).lastPathComponent)"
+            }
+            return ButtonActionKind.runScript.title
         default:
             return kind.title
+        }
+    }
+}
+
+struct RadialLabels: Codable, Hashable {
+    var up: String
+    var down: String
+    var left: String
+    var right: String
+
+    static let `default` = RadialLabels(up: "1", down: "2", left: "3", right: "4")
+
+    func text(for button: RemoteButton) -> String? {
+        switch button {
+        case .ringUp: return up
+        case .ringDown: return down
+        case .ringLeft: return left
+        case .ringRight: return right
+        default: return nil
         }
     }
 }
@@ -188,6 +224,7 @@ struct AppConfiguration {
     var ringBehavior: RingBehavior
     var cursorScale: CGFloat
     var scrollScale: CGFloat
+    var radialLabels: RadialLabels
 
     static let `default` = AppConfiguration(
         buttonMappings: [
@@ -198,6 +235,7 @@ struct AppConfiguration {
             .volumeDown: .preset(.volumeDown),
             .tv: .preset(.rightClick),
             .siri: .preset(.commandShiftD),
+            .mute: .preset(.none),
             .power: .preset(.none),
             .ringUp: .preset(.none),
             .ringDown: .preset(.none),
@@ -207,11 +245,12 @@ struct AppConfiguration {
         longPressMappings: [
             .playPause: .preset(.none),
             .menu: .preset(.none),
-            .select: .preset(.none),
+            .select: .preset(.radialOverlay),
             .volumeUp: .preset(.none),
             .volumeDown: .preset(.none),
             .tv: .preset(.none),
             .siri: .preset(.none),
+            .mute: .preset(.none),
             .power: .preset(.none),
             .ringUp: .preset(.none),
             .ringDown: .preset(.none),
@@ -221,7 +260,8 @@ struct AppConfiguration {
         longPressDuration: defaultLongPressDuration,
         ringBehavior: .auto,
         cursorScale: baseCursorScale,
-        scrollScale: 220
+        scrollScale: 220,
+        radialLabels: .default
     )
 }
 
