@@ -78,6 +78,15 @@ final class SystemActionDispatcher {
                 return .failed
             }
             return sendKeyboardShortcut(shortcut) ? .executed : .failed
+        case .radialOverlay:
+            AppLogger.shared.log("dispatch", "radial overlay handled by coordinator, not dispatcher")
+            return .skipped
+        case .runScript:
+            guard let path = mapping.scriptPath, !path.isEmpty else {
+                AppLogger.shared.log("dispatch", "run script mapping missing path")
+                return .failed
+            }
+            return runScript(path)
         }
     }
 
@@ -217,9 +226,66 @@ final class SystemActionDispatcher {
         }
     }
 
+    @discardableResult
+    func pasteText(_ text: String) -> ActionDispatchResult {
+        let pasteboard = NSPasteboard.general
+        let previousContents = pasteboard.string(forType: .string)
+
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+
+        let success = sendKeyPress(kVK_ANSI_V, modifiers: .maskCommand)
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            if let previousContents {
+                pasteboard.clearContents()
+                pasteboard.setString(previousContents, forType: .string)
+            }
+        }
+
+        AppLogger.shared.log("dispatch", "pasted text", metadata: ["text": text, "success": String(success)])
+        return success ? .executed : .failed
+    }
+
+    private func runScript(_ path: String) -> ActionDispatchResult {
+        let fileManager = FileManager.default
+        guard fileManager.fileExists(atPath: path) else {
+            AppLogger.shared.log("dispatch", "script file not found", metadata: ["path": path])
+            return .failed
+        }
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        process.arguments = ["-c", path]
+        process.standardOutput = Pipe()
+        process.standardError = Pipe()
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                try process.run()
+                process.waitUntilExit()
+                let status = process.terminationStatus
+                AppLogger.shared.log(
+                    "dispatch",
+                    "script completed",
+                    metadata: ["path": path, "exitCode": String(status)]
+                )
+            } catch {
+                AppLogger.shared.log(
+                    "dispatch",
+                    "script execution failed",
+                    metadata: ["path": path, "error": error.localizedDescription]
+                )
+            }
+        }
+
+        AppLogger.shared.log("dispatch", "script launched", metadata: ["path": path])
+        return .executed
+    }
+
     private func mappingRequiresAccessibility(_ kind: ButtonActionKind) -> Bool {
         switch kind {
-        case .dictation, .space, .escape, .commandShiftD, .keyboardShortcut:
+        case .dictation, .space, .escape, .commandShiftD, .keyboardShortcut, .radialOverlay:
             return true
         default:
             return false

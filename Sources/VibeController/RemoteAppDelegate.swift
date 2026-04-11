@@ -7,6 +7,7 @@ final class RemoteAppDelegate: NSObject, NSApplicationDelegate {
     private var menuBarController: MenuBarController?
     private var bluetoothScanner: BluetoothScanner?
     private var bleProbe: BLEGATTProbe?
+    private var radialOverlayController: RadialOverlayController?
     private var settingsWindowController: SettingsWindowController?
     private let accessibilityPromptKey = "VibeController.lastAccessibilityPromptAt"
     private let accessibilityPromptCooldown: TimeInterval = 60 * 60 * 12
@@ -30,6 +31,9 @@ final class RemoteAppDelegate: NSObject, NSApplicationDelegate {
             hidMonitor: hidMonitor,
             surfaceMonitor: surfaceMonitor
         )
+
+        let radialOverlayController = RadialOverlayController(actionDispatcher: actionDispatcher)
+        coordinator.setRadialOverlayController(radialOverlayController)
 
         let menuBarController = MenuBarController(
             coordinator: coordinator,
@@ -72,6 +76,13 @@ final class RemoteAppDelegate: NSObject, NSApplicationDelegate {
         settingsWindowController.onClearButtonMapping = { [weak self] button, pressType in
             self?.clearShortcutMapping(button: button, pressType: pressType)
         }
+        settingsWindowController.onRadialLabelsChanged = { labels in
+            coordinator.updateRadialLabels(labels)
+        }
+        settingsWindowController.onSpawnRealOverlay = { [weak coordinator] in
+            coordinator?.spawnRadialOverlayAtCursor()
+        }
+        settingsWindowController.updateRadialLabels(coordinator.configuration.radialLabels)
         settingsWindowController.onScanBluetooth = {
             bluetoothScanner.rescan()
         }
@@ -115,6 +126,7 @@ final class RemoteAppDelegate: NSObject, NSApplicationDelegate {
         self.menuBarController = menuBarController
         self.bluetoothScanner = bluetoothScanner
         self.bleProbe = bleProbe
+        self.radialOverlayController = radialOverlayController
         self.settingsWindowController = settingsWindowController
         settingsWindowController.updateAccessibilityStatus(AXIsProcessTrusted())
         coordinator.start()

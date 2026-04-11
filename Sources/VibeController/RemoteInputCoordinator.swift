@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 @MainActor
@@ -16,6 +17,11 @@ final class RemoteInputCoordinator: RemoteSurfaceMonitorDelegate {
     private var surfaceConnected = false
     private var longPressWorkItems: [RemoteButton: DispatchWorkItem] = [:]
     private var longPressTriggered = Set<RemoteButton>()
+    private var radialOverlayController: RadialOverlayController?
+    private var radialOverlayActive = false
+    // Buttons whose press was consumed by the radial overlay; their release
+    // must be swallowed so the configured mapping does not also fire.
+    private var overlayConsumedButtons = Set<RemoteButton>()
 
     var onConnectionChanged: ((Bool) -> Void)?
     var onHIDDebugDevicesChanged: (([String]) -> Void)?
@@ -137,6 +143,26 @@ final class RemoteInputCoordinator: RemoteSurfaceMonitorDelegate {
         )
     }
 
+    func setRadialOverlayController(_ controller: RadialOverlayController) {
+        self.radialOverlayController = controller
+    }
+
+    func spawnRadialOverlayAtCursor() {
+        radialOverlayActive = true
+        radialOverlayController?.show(
+            at: NSEvent.mouseLocation,
+            labels: configuration.radialLabels
+        )
+        AppLogger.shared.log("coordinator", "radial overlay spawned from playground")
+    }
+
+    func updateRadialLabels(_ labels: RadialLabels) {
+        configuration.radialLabels = labels
+        configurationStore.save(configuration)
+        onConfigurationChanged?(configuration)
+        AppLogger.shared.log("coordinator", "radial labels updated")
+    }
+
     func updateRingBehavior(_ behavior: RingBehavior) {
         configuration.ringBehavior = behavior
         configurationStore.save(configuration)
@@ -163,6 +189,36 @@ final class RemoteInputCoordinator: RemoteSurfaceMonitorDelegate {
             return
         }
 
+        // Menu (back) dismisses the radial overlay without performing any action.
+        if radialOverlayActive, button == .menu, pressed {
+            radialOverlayController?.dismiss()
+            radialOverlayActive = false
+            overlayConsumedButtons.insert(.menu)
+            AppLogger.shared.log("coordinator", "menu press dismissed radial overlay")
+            return
+        }
+
+        if radialOverlayActive, [.ringUp, .ringDown, .ringLeft, .ringRight].contains(button), pressed {
+            radialOverlayController?.selectDirection(button)
+            radialOverlayActive = false
+            overlayConsumedButtons.insert(button)
+            AppLogger.shared.log("coordinator", "ring press consumed by radial overlay", metadata: ["button": button.rawValue])
+            return
+        }
+
+        // Swallow the release edge of any button whose press was consumed by
+        // the overlay — otherwise the configured short-press mapping would
+        // fire on release (e.g. ring-up opens an app after selecting a label).
+        if !pressed, overlayConsumedButtons.remove(button) != nil {
+            cancelLongPress(for: button)
+            AppLogger.shared.log(
+                "coordinator",
+                "release swallowed because press was consumed by radial overlay",
+                metadata: ["button": button.rawValue]
+            )
+            return
+        }
+
         if pressed {
             scheduleLongPressIfNeeded(for: button)
             return
@@ -183,6 +239,19 @@ final class RemoteInputCoordinator: RemoteSurfaceMonitorDelegate {
 
     private func handleSelect(pressed: Bool) {
         if pressed {
+            // If overlay is currently showing, Select performs a regular left
+            // click at the cursor and dismisses the overlay. The matching
+            // release is swallowed below by the `selectPressDate == nil` guard.
+            if radialOverlayActive {
+                cursorController.leftClick()
+                radialOverlayController?.dismiss()
+                radialOverlayActive = false
+                selectPressDate = nil
+                dragStarted = false
+                AppLogger.shared.log("coordinator", "select click dismissed radial overlay")
+                return
+            }
+
             selectPressDate = Date()
             dragStarted = false
             scheduleLongPressIfNeeded(for: .select)
@@ -206,8 +275,14 @@ final class RemoteInputCoordinator: RemoteSurfaceMonitorDelegate {
         cancelLongPress(for: .select)
 
         if longPressTriggered.remove(.select) != nil {
+            // Long press already opened the radial overlay - releasing Select
+            // must NOT dismiss it. The overlay stays open until the user
+            // either picks a ring direction or presses Select again to cancel.
             dragStarted = false
-            AppLogger.shared.log("coordinator", "select short press skipped because long press already fired")
+            AppLogger.shared.log(
+                "coordinator",
+                "select released after long press; radial overlay remains visible"
+            )
             return
         }
 
@@ -257,6 +332,13 @@ final class RemoteInputCoordinator: RemoteSurfaceMonitorDelegate {
     }
 
     func remoteSurfaceMonitorDidDetectRingPress(_ button: RemoteButton) {
+        if radialOverlayActive {
+            radialOverlayController?.selectDirection(button)
+            radialOverlayActive = false
+            AppLogger.shared.log("coordinator", "ring press routed to radial overlay", metadata: ["button": button.rawValue])
+            return
+        }
+
         onButtonActivityChanged?("\(button.rawValue): synthetic")
         onButtonStateChanged?(button, true)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
@@ -370,6 +452,17 @@ final class RemoteInputCoordinator: RemoteSurfaceMonitorDelegate {
 
     private func dispatchConfiguredMapping(for button: RemoteButton, pressType: ButtonPressType, source: String) {
         let mapping = mapping(for: button, pressType: pressType)
+
+        if mapping.kind == .radialOverlay {
+            radialOverlayActive = true
+            radialOverlayController?.show(
+                at: NSEvent.mouseLocation,
+                labels: configuration.radialLabels
+            )
+            AppLogger.shared.log("coordinator", "radial overlay activated", metadata: ["button": button.rawValue])
+            return
+        }
+
         guard mapping.kind != .none else {
             AppLogger.shared.log(
                 "coordinator",
