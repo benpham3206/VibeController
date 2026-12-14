@@ -62,6 +62,11 @@ final class MenuBarController: NSObject {
 
     @objc private func toggleListening() {
         if coordinator.isListening { coordinator.stop() } else { coordinator.start() }
+        syncListening()
+    }
+
+
+    func syncListening() {
         listeningItem.title = coordinator.isListening ? "Pause Listening" : "Start Listening"
         updateConnectionStatus(connected: coordinator.isConnected)
     }
