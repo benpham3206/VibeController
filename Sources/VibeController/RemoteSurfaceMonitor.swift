@@ -123,8 +123,10 @@ final class RemoteSurfaceMonitor {
             guard !MTDeviceIsBuiltIn(candidate) else { continue }
             let service = remoteService(candidate)
             guard service != 0 else { continue }
+            // The BLE touch service carries ProductID only; VendorID lives on its parent HID device.
             func property(_ key: String) -> Any? {
-                IORegistryEntryCreateCFProperty(service, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue()
+                IORegistryEntrySearchCFProperty(service, kIOServicePlane, key as CFString, kCFAllocatorDefault,
+                                                IOOptionBits(kIORegistryIterateRecursively | kIORegistryIterateParents))
             }
             guard RemoteIdentity.matches(vendor: property("VendorID") as? Int,
                                          productID: property("ProductID") as? Int,
