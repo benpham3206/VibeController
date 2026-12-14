@@ -100,16 +100,6 @@ final class ShortcutRecorderField: NSTextField {
     private func handleCapturedEvent(_ event: NSEvent) {
         let modifiers = shortcutModifiers(from: event.modifierFlags)
 
-        if (event.keyCode == 51 || event.keyCode == 117) && modifiers.isEmpty {
-            recordedShortcut = nil
-            pendingModifiers.removeAll()
-            stringValue = ""
-            onShortcutChanged?(nil)
-            AppLogger.shared.log("ui", "shortcut recorder cleared from keyboard",
-                metadata: ["button": button.rawValue, "pressType": pressType.rawValue])
-            return
-        }
-
         if modifierOnlyKeyCodes.contains(Int(event.keyCode)) {
             pendingModifiers = modifiers
             updatePrompt()
