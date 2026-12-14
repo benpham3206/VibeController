@@ -1,3 +1,15 @@
+# VibeController for an already paired remote
+
+Use macOS Bluetooth settings for pairing. Run `swift test` and `./install_app.sh` to install without launching. Launch manually when ready. The local build uses ad hoc signing by default. Accessibility lets the app send clicks and shortcuts to the focused app.
+
+This fork disables Bluetooth discovery, diagnostic logging, script actions, snippet pasting, and the developer harness. It checks Apple vendor and product metadata before attaching button and touch callbacks. Missing or unfamiliar metadata disables that input. This filter cannot authenticate a device. USB-C remote compatibility still needs hardware verification.
+
+The app uses a private multitouch framework and runs outside App Sandbox. It has no network isolation. Existing preferences and earlier logs remain on disk.
+
+## Archived upstream documentation
+
+The following describes the original project. Its features, permissions and setup instructions differ from this fork.
+
 # VibeController
 
 <img width="1100" height="672" alt="image" src="https://github.com/user-attachments/assets/35f3baa1-e93d-43eb-89fd-5a0fa7a9000b" />

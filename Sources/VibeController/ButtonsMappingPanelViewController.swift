@@ -296,7 +296,6 @@ private final class MappingCellView: NSTableCellView {
             ("SYSTEM", [.missionControl, .dictation, .space, .escape, .returnKey]),
             ("ARROWS", [.arrowUp, .arrowDown, .arrowLeft, .arrowRight]),
             ("KEYBOARD", [.keyboardShortcut]),
-            ("OVERLAY", [.radialOverlay])
         ]
 
         for (header, actions) in groups {

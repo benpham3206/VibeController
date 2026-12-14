@@ -6,14 +6,10 @@ final class MenuBarController: NSObject {
     private let statusItemMenu = NSMenu()
     private let statusRow = NSMenuItem(title: "Status: Disconnected", action: nil, keyEquivalent: "")
     private let coordinator: RemoteInputCoordinator
-    private let bluetoothScanner: BluetoothScanner
-    private let bleProbe: BLEGATTProbe
     var onShowDashboard: (() -> Void)?
 
-    init(coordinator: RemoteInputCoordinator, bluetoothScanner: BluetoothScanner, bleProbe: BLEGATTProbe) {
+    init(coordinator: RemoteInputCoordinator) {
         self.coordinator = coordinator
-        self.bluetoothScanner = bluetoothScanner
-        self.bleProbe = bleProbe
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         super.init()
         configureStatusItem()

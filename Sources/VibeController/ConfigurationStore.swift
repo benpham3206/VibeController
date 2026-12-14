@@ -9,8 +9,6 @@ final class ConfigurationStore {
         static let ringBehavior = "ringBehavior"
         static let cursorScale = "cursorScale"
         static let scrollScale = "scrollScale"
-        static let radialLabels = "radialLabelsV1"
-        static let radialOverlaySize = "radialOverlaySizeV1"
     }
 
     private let defaults: UserDefaults
@@ -28,7 +26,7 @@ final class ConfigurationStore {
                 guard let button = RemoteButton(rawValue: buttonKey) else {
                     continue
                 }
-                configuration.buttonMappings[button] = mapping
+                configuration.buttonMappings[button] = mapping.kind == .radialOverlay ? ButtonMapping.none : mapping
             }
         } else if let rawMappings = defaults.dictionary(forKey: Keys.mappings) as? [String: String] {
             var migratedMappings: [RemoteButton: ButtonMapping] = [:]
@@ -41,7 +39,7 @@ final class ConfigurationStore {
             }
             if !migratedMappings.isEmpty {
                 for (button, mapping) in migratedMappings {
-                    configuration.buttonMappings[button] = mapping
+                    configuration.buttonMappings[button] = mapping.kind == .radialOverlay ? ButtonMapping.none : mapping
                 }
                 save(configuration)
             }
@@ -56,7 +54,7 @@ final class ConfigurationStore {
                 guard let button = RemoteButton(rawValue: buttonKey) else {
                     continue
                 }
-                configuration.longPressMappings[button] = mapping
+                configuration.longPressMappings[button] = mapping.kind == .radialOverlay ? ButtonMapping.none : mapping
             }
         }
 
@@ -75,19 +73,6 @@ final class ConfigurationStore {
         if let rawRingBehavior = defaults.string(forKey: Keys.ringBehavior),
            let ringBehavior = RingBehavior(rawValue: rawRingBehavior) {
             configuration.ringBehavior = ringBehavior
-        }
-
-        if let radialData = defaults.data(forKey: Keys.radialLabels),
-           let radialLabels = try? JSONDecoder().decode(RadialLabels.self, from: radialData) {
-            configuration.radialLabels = radialLabels
-        }
-
-        if let radialSize = defaults.object(forKey: Keys.radialOverlaySize) as? Double {
-            let clamped = min(
-                max(radialSize, Double(AppConfiguration.minimumRadialOverlaySize)),
-                Double(AppConfiguration.maximumRadialOverlaySize)
-            )
-            configuration.radialOverlaySize = CGFloat(clamped)
         }
 
         return configuration
@@ -110,10 +95,6 @@ final class ConfigurationStore {
         defaults.set(configuration.ringBehavior.rawValue, forKey: Keys.ringBehavior)
         defaults.set(Double(configuration.cursorScale), forKey: Keys.cursorScale)
         defaults.set(Double(configuration.scrollScale), forKey: Keys.scrollScale)
-        if let radialData = try? JSONEncoder().encode(configuration.radialLabels) {
-            defaults.set(radialData, forKey: Keys.radialLabels)
-        }
-        defaults.set(Double(configuration.radialOverlaySize), forKey: Keys.radialOverlaySize)
     }
 
     private func legacyActionKind(for rawValue: String) -> ButtonActionKind? {

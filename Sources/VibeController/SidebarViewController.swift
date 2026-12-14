@@ -52,12 +52,7 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
         .header("CONFIGURATION"),
         .section(.buttons),
         .section(.trackpad),
-        .section(.radialOverlay),
         .section(.permissions),
-        .header("DEVICE"),
-        .section(.bluetooth),
-        .header("DEVELOPER"),
-        .section(.developer)
     ]
 
     private var selectedSection: SettingsSection = .buttons

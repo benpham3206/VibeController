@@ -92,12 +92,6 @@ final class SystemActionDispatcher {
         case .radialOverlay:
             AppLogger.shared.log("dispatch", "radial overlay handled by coordinator, not dispatcher")
             return .skipped
-        case .runScript:
-            guard let path = mapping.scriptPath, !path.isEmpty else {
-                AppLogger.shared.log("dispatch", "run script mapping missing path")
-                return .failed
-            }
-            return runScript(path)
         }
     }
 
@@ -224,110 +218,7 @@ final class SystemActionDispatcher {
     }
 
     private func openMissionControl() -> Bool {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-        process.arguments = ["-b", "com.apple.exposelauncher"]
-        do {
-            try process.run()
-            AppLogger.shared.log("dispatch", "launched Mission Control")
-            return true
-        } catch {
-            AppLogger.shared.log("dispatch", "failed to launch Mission Control", metadata: ["error": error.localizedDescription])
-            return false
-        }
-    }
-
-    @discardableResult
-    func pasteText(_ text: String, thenPressReturn: Bool = false) -> ActionDispatchResult {
-        let pasteboard = NSPasteboard.general
-        let previousContents = pasteboard.string(forType: .string)
-
-        pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
-
-        // Log the OS-level frontmost app RIGHT BEFORE posting the paste
-        // CGEvent, so we can diagnose cases where the paste lands in the
-        // wrong target. This is the app that will receive the Cmd+V keystroke.
-        let front = NSWorkspace.shared.frontmostApplication
-        AppLogger.shared.log(
-            "dispatch",
-            "paste target frontmost",
-            metadata: [
-                "bundleId": front?.bundleIdentifier ?? "nil",
-                "localizedName": front?.localizedName ?? "nil",
-                "pid": front.map { String($0.processIdentifier) } ?? "nil"
-            ]
-        )
-
-        let success = sendKeyPress(kVK_ANSI_V, modifiers: .maskCommand)
-
-        // Give the foreground app a beat to commit the paste before we fire
-        // Return — posting them too close together on the same event tap can
-        // cause Return to land in the pre-paste state in some editors.
-        if success, thenPressReturn {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in
-                guard let self else { return }
-                _ = self.sendKeyPress(kVK_Return)
-                AppLogger.shared.log("dispatch", "posted return after paste")
-            }
-        }
-
-        // Restore the previous pasteboard contents after paste (and after any
-        // Return) has fired, so paste+return doesn't race the clipboard wipe.
-        let restoreDelay: TimeInterval = thenPressReturn ? 0.15 : 0.1
-        DispatchQueue.main.asyncAfter(deadline: .now() + restoreDelay) {
-            if let previousContents {
-                pasteboard.clearContents()
-                pasteboard.setString(previousContents, forType: .string)
-            }
-        }
-
-        AppLogger.shared.log(
-            "dispatch",
-            "pasted text",
-            metadata: [
-                "text": text,
-                "thenPressReturn": String(thenPressReturn),
-                "success": String(success)
-            ]
-        )
-        return success ? .executed : .failed
-    }
-
-    private func runScript(_ path: String) -> ActionDispatchResult {
-        let fileManager = FileManager.default
-        guard fileManager.fileExists(atPath: path) else {
-            AppLogger.shared.log("dispatch", "script file not found", metadata: ["path": path])
-            return .failed
-        }
-
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/bin/zsh")
-        process.arguments = ["-c", path]
-        process.standardOutput = Pipe()
-        process.standardError = Pipe()
-
-        DispatchQueue.global(qos: .userInitiated).async {
-            do {
-                try process.run()
-                process.waitUntilExit()
-                let status = process.terminationStatus
-                AppLogger.shared.log(
-                    "dispatch",
-                    "script completed",
-                    metadata: ["path": path, "exitCode": String(status)]
-                )
-            } catch {
-                AppLogger.shared.log(
-                    "dispatch",
-                    "script execution failed",
-                    metadata: ["path": path, "error": error.localizedDescription]
-                )
-            }
-        }
-
-        AppLogger.shared.log("dispatch", "script launched", metadata: ["path": path])
-        return .executed
+        NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Mission Control.app"))
     }
 
     private func mappingRequiresAccessibility(_ kind: ButtonActionKind) -> Bool {

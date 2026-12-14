@@ -73,7 +73,6 @@ enum ButtonActionKind: String, CaseIterable, Codable {
     case volumeDown
     case keyboardShortcut
     case radialOverlay
-    case runScript
 
     var title: String {
         switch self {
@@ -121,8 +120,6 @@ enum ButtonActionKind: String, CaseIterable, Codable {
             return "Keyboard Shortcut"
         case .radialOverlay:
             return "Radial Overlay"
-        case .runScript:
-            return "Run Script"
         }
     }
 }
@@ -175,31 +172,22 @@ struct KeyboardShortcut: Codable, Hashable {
 struct ButtonMapping: Codable, Hashable {
     var kind: ButtonActionKind
     var shortcut: KeyboardShortcut?
-    var scriptPath: String?
 
-    static let none = ButtonMapping(kind: .none, shortcut: nil, scriptPath: nil)
+    static let none = ButtonMapping(kind: .none, shortcut: nil)
 
     static func preset(_ kind: ButtonActionKind) -> ButtonMapping {
-        ButtonMapping(kind: kind, shortcut: nil, scriptPath: nil)
+        ButtonMapping(kind: kind, shortcut: nil)
     }
 
     static func keyboardShortcut(_ shortcut: KeyboardShortcut) -> ButtonMapping {
-        ButtonMapping(kind: .keyboardShortcut, shortcut: shortcut, scriptPath: nil)
+        ButtonMapping(kind: .keyboardShortcut, shortcut: shortcut)
     }
 
-    static func script(_ path: String) -> ButtonMapping {
-        ButtonMapping(kind: .runScript, shortcut: nil, scriptPath: path)
-    }
 
     var title: String {
         switch kind {
         case .keyboardShortcut:
             return shortcut?.displayString ?? ButtonActionKind.keyboardShortcut.title
-        case .runScript:
-            if let scriptPath, !scriptPath.isEmpty {
-                return "Script: \((scriptPath as NSString).lastPathComponent)"
-            }
-            return ButtonActionKind.runScript.title
         default:
             return kind.title
         }
@@ -343,7 +331,7 @@ struct AppConfiguration {
         longPressMappings: [
             .playPause: .preset(.none),
             .menu: .preset(.none),
-            .select: .preset(.radialOverlay),
+            .select: .preset(.none),
             .volumeUp: .preset(.none),
             .volumeDown: .preset(.none),
             .tv: .preset(.none),

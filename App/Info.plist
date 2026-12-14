@@ -24,8 +24,6 @@
     <string>1</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
-    <key>NSBluetoothAlwaysUsageDescription</key>
-    <string>VibeController scans for and connects to Apple TV Siri Remotes over Bluetooth so it can use the remote as a pointer device.</string>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
 </dict>

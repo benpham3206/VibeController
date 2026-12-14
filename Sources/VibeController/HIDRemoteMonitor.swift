@@ -8,10 +8,6 @@ final class HIDRemoteMonitor {
     var onDebugDevicesChanged: (([String]) -> Void)?
 
     private let appleVendorID = 0x004C
-    private let knownProductIDs: Set<Int> = [
-        0x0221, 0x0255, 0x0266, 0x0267, 0x0269,
-        0x0C4E, 0x0C4F, 0x030D, 0x030E
-    ]
 
     private var manager: IOHIDManager?
     private var openedDevices: [IOHIDDevice] = []
@@ -100,17 +96,8 @@ final class HIDRemoteMonitor {
             return false
         }
 
-        if let product = IOHIDDeviceGetProperty(device, kIOHIDProductIDKey as CFString) as? Int,
-           knownProductIDs.contains(product) {
-            return true
-        }
-
-        if let productName = IOHIDDeviceGetProperty(device, kIOHIDProductKey as CFString) as? String {
-            let normalized = productName.lowercased()
-            return normalized.contains("remote") || normalized.contains("siri") || normalized.contains("apple tv")
-        }
-
-        return false
+        let name = IOHIDDeviceGetProperty(device, kIOHIDProductKey as CFString) as? String
+        return RemoteIdentity.matches(vendor: vendor, product: name)
     }
 
     private func deviceKey(for device: IOHIDDevice) -> String {

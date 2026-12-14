@@ -17,6 +17,6 @@ cp -R "$SOURCE_APP" "$TARGET_APP"
 codesign --verify --strict "$TARGET_APP"
 
 "$LSREGISTER" -f "$TARGET_APP" >/dev/null 2>&1 || true
-open "$TARGET_APP"
+if [[ "${1:-}" == "--launch" ]]; then open "$TARGET_APP"; fi
 
 echo "$TARGET_APP"

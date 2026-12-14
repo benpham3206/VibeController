@@ -56,6 +56,10 @@ typedef void (*MTSFrameCallbackRefconFunction)(MTSDeviceRef device,
                                                void *refcon);
 
 CFArrayRef MTDeviceCreateList(void);
+uint32_t MTDeviceGetService(MTSDeviceRef device) __attribute__((weak_import));
+static inline uint32_t remoteService(MTSDeviceRef device) {
+    return MTDeviceGetService ? MTDeviceGetService(device) : 0;
+}
 bool MTDeviceIsBuiltIn(MTSDeviceRef device) __attribute__((weak_import));
 OSStatus MTDeviceStart(MTSDeviceRef device, int mode);
 OSStatus MTDeviceStop(MTSDeviceRef device);

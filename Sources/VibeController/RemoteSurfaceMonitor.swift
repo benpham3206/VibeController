@@ -1,3 +1,4 @@
+import IOKit
 import AppKit
 import Foundation
 import MultitouchSupportShim
@@ -72,7 +73,7 @@ final class RemoteSurfaceMonitor {
         AppLogger.shared.log("surface", "starting multitouch monitor")
         installWakeObserver()
         startReconnectTimer()
-        attachToFirstExternalDevice()
+        attachToRemote()
     }
 
     func stop() {
@@ -88,7 +89,7 @@ final class RemoteSurfaceMonitor {
             detachCurrentDevice(reason: "device_not_running")
         }
         if self.device == nil {
-            attachToFirstExternalDevice()
+            attachToRemote()
         }
         scheduleFastReconnectSweep(reason: "explicit_reattach")
     }
@@ -107,12 +108,19 @@ final class RemoteSurfaceMonitor {
         )
     }
 
-    private func attachToFirstExternalDevice() {
+    private func attachToRemote() {
         guard let unmanagedList = MTDeviceCreateList() else { return }
         let devices = unmanagedList.takeRetainedValue() as NSArray
 
         for case let candidate as MTSDevice in devices {
-            if MTDeviceIsBuiltIn(candidate) {
+            guard !MTDeviceIsBuiltIn(candidate) else { continue }
+            let service = remoteService(candidate)
+            guard service != 0 else { continue }
+            func property(_ key: String) -> Any? {
+                IORegistryEntryCreateCFProperty(service, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue()
+            }
+            guard RemoteIdentity.matches(vendor: property("VendorID") as? Int,
+                                         product: property("Product") as? String) else {
                 continue
             }
 
@@ -434,7 +442,7 @@ final class RemoteSurfaceMonitor {
                 guard let self else { return }
                 AppLogger.shared.log("surface", "system wake detected")
                 self.detachCurrentDevice(reason: "system_wake")
-                self.attachToFirstExternalDevice()
+                self.attachToRemote()
                 self.scheduleFastReconnectSweep(reason: "system_wake")
             }
         }
@@ -508,7 +516,7 @@ final class RemoteSurfaceMonitor {
                 ]
             )
             detachCurrentDevice(reason: "health_check_restart")
-            attachToFirstExternalDevice()
+            attachToRemote()
             return
         }
 
@@ -525,7 +533,7 @@ final class RemoteSurfaceMonitor {
         }
 
         AppLogger.shared.log("surface", "health check attempting attach", metadata: ["reason": reason])
-        attachToFirstExternalDevice()
+        attachToRemote()
     }
 
     private func emitRingPressIfNeeded() {

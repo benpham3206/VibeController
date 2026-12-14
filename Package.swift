@@ -24,9 +24,7 @@ let package = Package(
             linkerSettings: [
                 .linkedFramework("AppKit"),
                 .linkedFramework("ApplicationServices"),
-                .linkedFramework("CoreBluetooth"),
                 .linkedFramework("CoreGraphics"),
-                .linkedFramework("IOBluetooth"),
                 .linkedFramework("IOKit"),
                 .linkedFramework("Carbon"),
                 .unsafeFlags([
@@ -34,6 +32,7 @@ let package = Package(
                     "-framework", "MultitouchSupport"
                 ])
             ]
-        )
+        ),
+        .testTarget(name: "RemoteTests", dependencies: ["VibeController"])
     ]
 )

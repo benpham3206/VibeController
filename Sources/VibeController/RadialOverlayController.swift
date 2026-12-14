@@ -88,9 +88,6 @@ final class RadialOverlayController {
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
             guard let self else { return }
-            if !entry.content.isEmpty {
-                self.actionDispatcher.pasteText(entry.content, thenPressReturn: pressReturn)
-            }
             self.animateDismiss()
         }
     }

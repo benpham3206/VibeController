@@ -5,26 +5,13 @@ import ApplicationServices
 final class RemoteAppDelegate: NSObject, NSApplicationDelegate {
     private var coordinator: RemoteInputCoordinator?
     private var menuBarController: MenuBarController?
-    private var bluetoothScanner: BluetoothScanner?
-    private var bleProbe: BLEGATTProbe?
-    private var radialOverlayController: RadialOverlayController?
     private var settingsWindowController: SettingsWindowController?
-    private var radialLabelsOverrideProvider: RadialLabelsOverrideProvider?
-    private var pasteSinkWindow: PasteSinkWindow?
     private let accessibilityPromptKey = "VibeController.lastAccessibilityPromptAt"
     private let accessibilityPromptCooldown: TimeInterval = 60 * 60 * 12
 
-    // Merged connection state. `inputStreamConnected` reflects the HID +
-    // multitouch streams; `bluetoothConnected` reflects IOBluetooth pairing
-    // state for the Siri Remote. Either being true means the remote is usable
-    // and both the menu-bar status and sidebar pill should say "Connected".
-    // Without this merge the sidebar pill frequently disagreed with the
-    // Bluetooth panel (BT said Connected, HID stream wasn't attached yet).
     private var inputStreamConnected: Bool = false
-    private var bluetoothConnected: Bool = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        AppLogger.shared.log("app", "application did finish launching", metadata: ["logFile": AppLogger.shared.logFilePath()])
         installApplicationMenu()
         refreshAccessibilityStatus(promptIfNeeded: false)
 
@@ -33,28 +20,16 @@ final class RemoteAppDelegate: NSObject, NSApplicationDelegate {
         let actionDispatcher = SystemActionDispatcher()
         let hidMonitor = HIDRemoteMonitor()
         let surfaceMonitor = RemoteSurfaceMonitor()
-        let bluetoothScanner = BluetoothScanner()
-        let bleProbe = BLEGATTProbe()
-        let overrideProvider = RadialLabelsOverrideProvider()
-        let pasteSink = PasteSinkWindow()
 
         let coordinator = RemoteInputCoordinator(
             configurationStore: configurationStore,
             cursorController: cursorController,
             actionDispatcher: actionDispatcher,
             hidMonitor: hidMonitor,
-            surfaceMonitor: surfaceMonitor,
-            overrideProvider: overrideProvider
+            surfaceMonitor: surfaceMonitor
         )
 
-        let radialOverlayController = RadialOverlayController(actionDispatcher: actionDispatcher)
-        coordinator.setRadialOverlayController(radialOverlayController)
-
-        let menuBarController = MenuBarController(
-            coordinator: coordinator,
-            bluetoothScanner: bluetoothScanner,
-            bleProbe: bleProbe
-        )
+        let menuBarController = MenuBarController(coordinator: coordinator)
         menuBarController.onShowDashboard = { [weak self] in
             self?.settingsWindowController?.show()
         }
@@ -88,25 +63,6 @@ final class RemoteAppDelegate: NSObject, NSApplicationDelegate {
         settingsWindowController.onClearButtonMapping = { [weak self] button, pressType in
             self?.clearShortcutMapping(button: button, pressType: pressType)
         }
-        settingsWindowController.onRadialLabelsChanged = { labels in
-            coordinator.updateRadialLabels(labels)
-        }
-        settingsWindowController.onRadialOverlaySizeChanged = { size in
-            coordinator.updateRadialOverlaySize(size)
-        }
-        settingsWindowController.onSpawnRealOverlay = { [weak coordinator] in
-            coordinator?.spawnRadialOverlayAtCursor()
-        }
-        settingsWindowController.updateRadialLabels(coordinator.configuration.radialLabels)
-        settingsWindowController.updateManualRadialLabels(coordinator.configuration.radialLabels)
-        settingsWindowController.configureRadialOverlayOverrideProvider(overrideProvider)
-        settingsWindowController.updateRadialOverlaySize(coordinator.configuration.radialOverlaySize)
-        settingsWindowController.onScanBluetooth = {
-            bluetoothScanner.rescan()
-        }
-        bleProbe.onStatusChanged = { status in
-            settingsWindowController.updateBLEProbe(status)
-        }
         coordinator.onConnectionChanged = { [weak self] connected in
             self?.inputStreamConnected = connected
             self?.publishMergedConnectionState()
@@ -132,105 +88,14 @@ final class RemoteAppDelegate: NSObject, NSApplicationDelegate {
                 shortMappings: configuration.buttonMappings,
                 longMappings: configuration.longPressMappings
             )
-            settingsWindowController.updateManualRadialLabels(configuration.radialLabels)
         }
-        bluetoothScanner.onDevicesChanged = { [weak self] devices, scanInProgress in
-            settingsWindowController.updateBluetoothDevices(devices, scanning: scanInProgress)
-            let btConnected = devices.contains { $0.isLikelySiriRemote && $0.isConnected }
-            self?.bluetoothConnected = btConnected
-            self?.publishMergedConnectionState()
-        }
-
-        // Developer panel: drives the automated verification harness. Wires
-        // closures that spawn the overlay, fire a direction selection via
-        // the same entry the HID path uses, and simulate the centre click.
-        let debugPanel = DebugPanelViewController(
-            overrideProvider: overrideProvider,
-            pasteSink: pasteSink,
-            spawnOverlayAtCursor: { [weak coordinator] in
-                coordinator?.spawnRadialOverlayAtCursor()
-            },
-            selectDirection: { [weak radialOverlayController] button in
-                radialOverlayController?.selectDirection(button)
-            },
-            simulateCenterClick: { [weak coordinator] in
-                coordinator?.debugSimulateOverlayCenterClick()
-            },
-            dismissOverlay: { [weak radialOverlayController] in
-                radialOverlayController?.dismiss()
-            },
-            requestAccessibility: { [weak self] in
-                self?.refreshAccessibilityStatus(promptIfNeeded: true, forcePrompt: true)
-            }
-        )
-        settingsWindowController.installDebugPanel(debugPanel)
 
         self.coordinator = coordinator
         self.menuBarController = menuBarController
-        self.bluetoothScanner = bluetoothScanner
-        self.bleProbe = bleProbe
-        self.radialOverlayController = radialOverlayController
         self.settingsWindowController = settingsWindowController
-        self.radialLabelsOverrideProvider = overrideProvider
-        self.pasteSinkWindow = pasteSink
         settingsWindowController.updateAccessibilityStatus(AXIsProcessTrusted())
         coordinator.start()
-        bluetoothScanner.start()
-        bleProbe.start()
-        // In TMUX test mode we deliberately do NOT show the settings window,
-        // because that steals keyboard focus from the terminal and the whole
-        // point of that mode is to paste into whatever external window owns
-        // focus at the moment the overlay fires.
-        let tmuxDirection = ProcessInfo.processInfo.environment["VIBECTL_AUTORUN_TMUX_TEST"]
-        if tmuxDirection == nil {
-            settingsWindowController.show()
-        }
-        // TEMP: auto-select Developer section + auto-run the harness when
-        // VIBECTL_AUTORUN_HARNESS=1 is set in the environment. Used to verify
-        // the full loop end-to-end without a human clicking buttons.
-        if ProcessInfo.processInfo.environment["VIBECTL_AUTORUN_HARNESS"] == "1" {
-            settingsWindowController.selectSection(.developer)
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 1_500_000_000)
-                AppLogger.shared.log("harness", "auto-running full suite")
-                await debugPanel.runFullSuiteAsync()
-                AppLogger.shared.log(
-                    "harness",
-                    "auto-run complete",
-                    metadata: [
-                        "badge": debugPanel.currentBadgeText()
-                    ]
-                )
-                let results = debugPanel.currentResultsText()
-                for line in results.split(separator: "\n") {
-                    AppLogger.shared.log("harness", String(line))
-                }
-            }
-        }
-        // TMUX test mode. VIBECTL_AUTORUN_TMUX_TEST=ringUp|ringDown|ringLeft|ringRight
-        // spawns the radial overlay and fires the requested direction after a
-        // 5s delay, then dismisses. No paste sink, no settings window. The
-        // delay is long enough for an external script to re-focus whichever
-        // window should receive the paste (e.g., an iTerm tab) before the
-        // overlay selection fires.
-        if let directionRaw = tmuxDirection,
-           let direction = RemoteButton(rawValue: directionRaw),
-           [.ringUp, .ringDown, .ringLeft, .ringRight].contains(direction) {
-            Task { @MainActor [weak coordinator, weak radialOverlayController] in
-                AppLogger.shared.log("tmuxTest", "armed, waiting 5s before firing", metadata: ["direction": directionRaw])
-                try? await Task.sleep(nanoseconds: 5_000_000_000)
-                AppLogger.shared.log("tmuxTest", "spawning overlay at cursor")
-                coordinator?.spawnRadialOverlayAtCursor()
-                try? await Task.sleep(nanoseconds: 400_000_000)
-                AppLogger.shared.log("tmuxTest", "selecting direction", metadata: ["direction": directionRaw])
-                radialOverlayController?.selectDirection(direction)
-                try? await Task.sleep(nanoseconds: 800_000_000)
-                AppLogger.shared.log("tmuxTest", "dismissing overlay")
-                radialOverlayController?.dismiss()
-                try? await Task.sleep(nanoseconds: 400_000_000)
-                AppLogger.shared.log("tmuxTest", "done")
-            }
-        }
+        settingsWindowController.show()
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
@@ -240,7 +105,6 @@ final class RemoteAppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         AppLogger.shared.log("app", "application will terminate")
         coordinator?.stop()
-        bluetoothScanner?.stop()
     }
 
     /// Install a minimal application main menu with an Edit menu containing
@@ -299,7 +163,7 @@ final class RemoteAppDelegate: NSObject, NSApplicationDelegate {
     /// reports "is the remote connected". Called whenever either underlying
     /// signal changes.
     private func publishMergedConnectionState() {
-        let merged = inputStreamConnected || bluetoothConnected
+        let merged = inputStreamConnected
         menuBarController?.updateConnectionStatus(connected: merged)
         settingsWindowController?.updateConnection(merged)
     }
