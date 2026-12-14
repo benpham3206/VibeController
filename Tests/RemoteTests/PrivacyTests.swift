@@ -4,12 +4,15 @@ import XCTest
 final class PrivacyTests: XCTestCase {
     func testDeviceFilter() {
         for name in ["Siri Remote", "Apple TV Remote", "APPLE TV SIRI REMOTE"] {
-            XCTAssertTrue(RemoteIdentity.matches(vendor: 76, product: name))
-            XCTAssertFalse(RemoteIdentity.matches(vendor: nil, product: name))
-            XCTAssertFalse(RemoteIdentity.matches(vendor: 1, product: name))
+            XCTAssertTrue(RemoteIdentity.matches(vendor: 76, productID: nil, product: name))
+            XCTAssertFalse(RemoteIdentity.matches(vendor: nil, productID: nil, product: name))
+            XCTAssertFalse(RemoteIdentity.matches(vendor: 1, productID: nil, product: name))
         }
+        XCTAssertTrue(RemoteIdentity.matches(vendor: 76, productID: 0x0315, product: "DJ7JFR082330"))
+        XCTAssertFalse(RemoteIdentity.matches(vendor: 0x05AC, productID: 0x0315, product: "DJ7JFR082330"))
+        XCTAssertFalse(RemoteIdentity.matches(vendor: 76, productID: 0x0265, product: "DJ7JFR082330"))
         for name in [nil, "", "Magic Trackpad", "Apple Keyboard", "Remote", "Siri Remote Keyboard"] {
-            XCTAssertFalse(RemoteIdentity.matches(vendor: 76, product: name))
+            XCTAssertFalse(RemoteIdentity.matches(vendor: 76, productID: nil, product: name))
         }
     }
 

@@ -100,7 +100,8 @@ final class HIDRemoteMonitor {
         }
 
         let name = IOHIDDeviceGetProperty(device, kIOHIDProductKey as CFString) as? String
-        return RemoteIdentity.matches(vendor: vendor, product: name)
+        let productID = IOHIDDeviceGetProperty(device, kIOHIDProductIDKey as CFString) as? Int
+        return RemoteIdentity.matches(vendor: vendor, productID: productID, product: name)
     }
 
     private func deviceKey(for device: IOHIDDevice) -> String {

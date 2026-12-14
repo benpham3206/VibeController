@@ -127,6 +127,7 @@ final class RemoteSurfaceMonitor {
                 IORegistryEntryCreateCFProperty(service, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue()
             }
             guard RemoteIdentity.matches(vendor: property("VendorID") as? Int,
+                                         productID: property("ProductID") as? Int,
                                          product: property("Product") as? String) else {
                 continue
             }
