@@ -4,7 +4,7 @@ Use macOS Bluetooth settings for pairing. Run `swift test` and `./install_app.sh
 
 This fork disables Bluetooth discovery, diagnostic logging, script actions, snippet pasting, and the developer harness. It checks Apple vendor and product metadata before attaching button and touch callbacks. Missing or unfamiliar metadata disables that input. This filter cannot authenticate a device. USB-C remote compatibility still needs hardware verification.
 
-The app uses a private multitouch framework and runs outside App Sandbox. It has no network isolation. Existing preferences and earlier logs remain on disk.
+The app opens paused; choose Start Listening in the menu bar to take input. It uses a private multitouch framework and runs outside App Sandbox, but a process sandbox profile denies all IP networking before the app starts (`scripts/check-network.c` tests this). Existing preferences and earlier logs remain on disk.
 
 ## Archived upstream documentation
 
