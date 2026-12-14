@@ -1,4 +1,11 @@
 import AppKit
+import MultitouchSupportShim
+
+guard restrictDirectNetworking() == 0 else {
+    fputs("Cannot restrict IP networking. VibeController will not start.\n", stderr)
+    exit(1)
+}
+
 
 AppLogger.shared.log("process", "main entered")
 

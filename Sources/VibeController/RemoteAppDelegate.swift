@@ -94,7 +94,7 @@ final class RemoteAppDelegate: NSObject, NSApplicationDelegate {
         self.menuBarController = menuBarController
         self.settingsWindowController = settingsWindowController
         settingsWindowController.updateAccessibilityStatus(AXIsProcessTrusted())
-        coordinator.start()
+        menuBarController.updateConnectionStatus(connected: false)
         settingsWindowController.show()
     }
 

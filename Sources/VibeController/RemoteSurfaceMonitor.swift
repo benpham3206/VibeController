@@ -69,7 +69,11 @@ final class RemoteSurfaceMonitor {
     private let fastReconnectInterval: TimeInterval = 0.5
     private let fastReconnectAttemptCount = 8
 
+    private var monitoring = false
+    fileprivate var acceptingFrames: Bool { monitoring && device != nil }
+
     func start() {
+        monitoring = true
         AppLogger.shared.log("surface", "starting multitouch monitor")
         installWakeObserver()
         startReconnectTimer()
@@ -77,6 +81,7 @@ final class RemoteSurfaceMonitor {
     }
 
     func stop() {
+        monitoring = false
         stopReconnectTimer()
         stopFastReconnectSweep()
         removeWakeObserver()
@@ -84,6 +89,7 @@ final class RemoteSurfaceMonitor {
     }
 
     func reattachIfNeeded() {
+        guard monitoring else { return }
         if let device, !MTDeviceIsRunning(device) {
             AppLogger.shared.log("surface", "reattach requested because multitouch device is not running")
             detachCurrentDevice(reason: "device_not_running")
@@ -109,6 +115,7 @@ final class RemoteSurfaceMonitor {
     }
 
     private func attachToRemote() {
+        guard monitoring else { return }
         guard let unmanagedList = MTDeviceCreateList() else { return }
         let devices = unmanagedList.takeRetainedValue() as NSArray
 
@@ -142,7 +149,11 @@ final class RemoteSurfaceMonitor {
             self.device = candidate
             let refcon = Unmanaged.passUnretained(self).toOpaque()
             MTRegisterContactFrameCallbackWithRefcon(candidate, remoteSurfaceCallback, refcon)
-            _ = MTDeviceStart(candidate, 0)
+            guard MTDeviceStart(candidate, 0) == 0 else {
+                MTUnregisterContactFrameCallback(candidate, remoteSurfaceCallback)
+                self.device = nil
+                continue
+            }
             lastTouchActivityAt = Date()
             AppLogger.shared.log("surface", "device attached", metadata: ["device": debugDescription(for: candidate)])
             delegate?.remoteSurfaceMonitorDidChangeConnection(
@@ -439,7 +450,7 @@ final class RemoteSurfaceMonitor {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self else { return }
+                guard let self, self.monitoring else { return }
                 AppLogger.shared.log("surface", "system wake detected")
                 self.detachCurrentDevice(reason: "system_wake")
                 self.attachToRemote()
@@ -640,8 +651,7 @@ final class RemoteSurfaceMonitor {
     }
 
     private func debugDescription(for device: MTSDevice) -> String {
-        let rawDescription = CFCopyDescription(device as CFTypeRef) as String? ?? "AppleMultitouchDevice"
-        return rawDescription
+        "Siri Remote"
     }
 
     private var effectiveRingBehavior: RingBehavior {
@@ -668,6 +678,7 @@ private func remoteSurfaceCallback(device: MTSDevice?, touches: UnsafeMutablePoi
         touchSnapshot = []
     }
     Task { @MainActor in
+        guard monitor.acceptingFrames else { return }
         monitor.handleFrame(touches: touchSnapshot, timestamp: timestamp)
     }
 }

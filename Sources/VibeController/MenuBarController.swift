@@ -6,6 +6,7 @@ final class MenuBarController: NSObject {
     private let statusItemMenu = NSMenu()
     private let statusRow = NSMenuItem(title: "Status: Disconnected", action: nil, keyEquivalent: "")
     private let coordinator: RemoteInputCoordinator
+    private let listeningItem = NSMenuItem(title: "Start Listening", action: #selector(toggleListening), keyEquivalent: "")
     var onShowDashboard: (() -> Void)?
 
     init(coordinator: RemoteInputCoordinator) {
@@ -17,7 +18,7 @@ final class MenuBarController: NSObject {
     }
 
     func updateConnectionStatus(connected: Bool) {
-        statusRow.title = connected ? "Status: Connected" : "Status: Disconnected"
+        statusRow.title = !coordinator.isListening ? "Status: Paused" : connected ? "Status: Connected" : "Status: Disconnected"
         statusItem.button?.appearsDisabled = !connected
     }
 
@@ -43,6 +44,8 @@ final class MenuBarController: NSObject {
 
         statusRow.isEnabled = false
         statusItemMenu.addItem(statusRow)
+        listeningItem.target = self
+        statusItemMenu.addItem(listeningItem)
 
         statusItemMenu.addItem(.separator())
 
@@ -55,6 +58,12 @@ final class MenuBarController: NSObject {
         let quit = NSMenuItem(title: "Quit VibeController", action: #selector(quit), keyEquivalent: "q")
         quit.target = self
         statusItemMenu.addItem(quit)
+    }
+
+    @objc private func toggleListening() {
+        if coordinator.isListening { coordinator.stop() } else { coordinator.start() }
+        listeningItem.title = coordinator.isListening ? "Pause Listening" : "Start Listening"
+        updateConnectionStatus(connected: coordinator.isConnected)
     }
 
     @objc private func showDashboardWindow() {

@@ -5,12 +5,15 @@ import Foundation
 final class RemoteInputCoordinator: RemoteSurfaceMonitorDelegate {
     private let configurationStore: ConfigurationStore
     private let cursorController: CursorController
-    private let actionDispatcher: SystemActionDispatcher
-    private let hidMonitor: HIDRemoteMonitor
-    private let surfaceMonitor: RemoteSurfaceMonitor
+    private let actionDispatcher: any ActionOutput
+    private let hidMonitor: any ButtonInput
+    private let surfaceMonitor: any TouchInput
     private let overrideProvider: RadialLabelsOverrideProvider?
 
     private(set) var configuration: AppConfiguration
+    private(set) var isListening = false
+    var isConnected: Bool { hidConnected || surfaceConnected }
+    private var pressedButtons = Set<RemoteButton>()
     private var selectPressDate: Date?
     private var dragThreshold: TimeInterval = 0.25
     private var dragStarted = false
@@ -35,9 +38,9 @@ final class RemoteInputCoordinator: RemoteSurfaceMonitorDelegate {
     init(
         configurationStore: ConfigurationStore,
         cursorController: CursorController,
-        actionDispatcher: SystemActionDispatcher,
-        hidMonitor: HIDRemoteMonitor,
-        surfaceMonitor: RemoteSurfaceMonitor,
+        actionDispatcher: any ActionOutput,
+        hidMonitor: any ButtonInput,
+        surfaceMonitor: any TouchInput,
         overrideProvider: RadialLabelsOverrideProvider? = nil
     ) {
         self.configurationStore = configurationStore
@@ -49,9 +52,11 @@ final class RemoteInputCoordinator: RemoteSurfaceMonitorDelegate {
         self.configuration = configurationStore.load()
 
         self.hidMonitor.onButtonEvent = { [weak self] button, pressed in
+            guard self?.isListening == true else { return }
             self?.handleButton(button, pressed: pressed)
         }
         self.hidMonitor.onConnectionChanged = { [weak self] connected in
+            if !connected { self?.cancelPendingInput() }
             self?.hidConnected = connected
             self?.publishConnectionState()
             if connected {
@@ -66,12 +71,29 @@ final class RemoteInputCoordinator: RemoteSurfaceMonitorDelegate {
     }
 
     func start() {
+        guard !isListening else { return }
+        isListening = true
         AppLogger.shared.log("coordinator", "starting input coordinator")
         hidMonitor.start()
         surfaceMonitor.start()
     }
 
+    private func cancelPendingInput() {
+        for work in longPressWorkItems.values { work.cancel() }
+        longPressWorkItems.removeAll()
+        longPressTriggered.removeAll()
+        for button in pressedButtons { onButtonStateChanged?(button, false) }
+        pressedButtons.removeAll()
+        selectPressDate = nil
+        if dragStarted { cursorController.endDrag() }
+        dragStarted = false
+        cursorController.resetMotionAccumulation()
+    }
+
     func stop() {
+        guard isListening else { return }
+        isListening = false
+        cancelPendingInput()
         AppLogger.shared.log("coordinator", "stopping input coordinator")
         surfaceMonitor.stop()
         hidMonitor.stop()
@@ -252,6 +274,11 @@ final class RemoteInputCoordinator: RemoteSurfaceMonitorDelegate {
     }
 
     private func handleButton(_ button: RemoteButton, pressed: Bool) {
+        if pressed {
+            guard pressedButtons.insert(button).inserted else { return }
+        } else {
+            guard pressedButtons.remove(button) != nil else { return }
+        }
         surfaceMonitor.reattachIfNeeded()
         onButtonActivityChanged?("\(button.rawValue): \(pressed ? "down" : "up")")
         onButtonStateChanged?(button, pressed)
@@ -346,16 +373,17 @@ final class RemoteInputCoordinator: RemoteSurfaceMonitorDelegate {
                 return
             }
 
-            selectPressDate = Date()
+            let pressDate = Date()
+            selectPressDate = pressDate
             dragStarted = false
             scheduleLongPressIfNeeded(for: .select)
 
-            if longPressMapping(for: .select).kind == .none {
+            if longPressMapping(for: .select).kind == .none, mapping(for: .select, pressType: .shortPress).kind == .leftClick {
                 DispatchQueue.main.asyncAfter(deadline: .now() + dragThreshold) { [weak self] in
                     guard let self else {
                         return
                     }
-                    guard self.selectPressDate != nil, !self.dragStarted else { return }
+                    guard self.selectPressDate == pressDate, !self.dragStarted else { return }
 
                     self.dragStarted = true
                     self.cursorController.beginDrag()
@@ -390,6 +418,7 @@ final class RemoteInputCoordinator: RemoteSurfaceMonitorDelegate {
     }
 
     func remoteSurfaceMonitorDidDetectMotion(deltaX: CGFloat, deltaY: CGFloat, fingerCount: Int) {
+        guard isListening, deltaX.isFinite, deltaY.isFinite, fingerCount > 0 else { return }
         onTouchActivityChanged?(
             String(
                 format: "fingers: %d, dx: %.4f, dy: %.4f",
@@ -426,6 +455,7 @@ final class RemoteInputCoordinator: RemoteSurfaceMonitorDelegate {
     }
 
     func remoteSurfaceMonitorDidDetectRingPress(_ button: RemoteButton) {
+        guard isListening else { return }
         if radialOverlayActive {
             radialOverlayController?.selectDirection(button)
             radialOverlayActive = false

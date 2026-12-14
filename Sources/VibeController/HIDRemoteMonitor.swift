@@ -38,6 +38,7 @@ final class HIDRemoteMonitor {
         if let manager {
             IOHIDManagerUnscheduleFromRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
             IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
+            self.manager = nil
         }
         connectedKeys.removeAll()
         onDebugDevicesChanged?([])
@@ -53,6 +54,7 @@ final class HIDRemoteMonitor {
         let fallbackNeeded = result != kIOReturnSuccess
         if fallbackNeeded {
             let fallback = IOHIDDeviceOpen(device, IOOptionBits(kIOHIDOptionsTypeNone))
+            guard fallback == kIOReturnSuccess else { return }
             AppLogger.shared.log(
                 "hid",
                 "exclusive seize failed, falling back to shared mode",
@@ -80,6 +82,7 @@ final class HIDRemoteMonitor {
     }
 
     private func unregisterDevice(_ device: IOHIDDevice) {
+        guard openedDevices.contains(where: { $0 == device }) else { return }
         let key = deviceKey(for: device)
         openedDevices.removeAll(where: { $0 == device })
         connectedKeys.remove(key)
@@ -152,6 +155,7 @@ final class HIDRemoteMonitor {
         let page = IOHIDElementGetUsagePage(element)
         let usage = IOHIDElementGetUsage(element)
         let integerValue = IOHIDValueGetIntegerValue(value)
+        guard integerValue == 0 || integerValue == 1 else { return }
         let pressed = integerValue == 1
 
         guard let button = Self.identifyButton(page: page, usage: usage) else {
@@ -183,7 +187,7 @@ final class HIDRemoteMonitor {
         onButtonEvent?(button, pressed)
     }
 
-    private static func identifyButton(page: UInt32, usage: UInt32) -> RemoteButton? {
+    static func identifyButton(page: UInt32, usage: UInt32) -> RemoteButton? {
         switch (page, usage) {
         case (0x01, 0x86), (0x01, 0x40), (0x0C, 0x40):
             return .menu

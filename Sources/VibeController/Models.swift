@@ -320,7 +320,7 @@ struct AppConfiguration {
             .volumeUp: .preset(.volumeUp),
             .volumeDown: .preset(.volumeDown),
             .tv: .preset(.rightClick),
-            .siri: .preset(.commandShiftD),
+            .siri: .preset(.none),
             .mute: .preset(.none),
             .power: .preset(.none),
             .ringUp: .preset(.none),

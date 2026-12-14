@@ -1,5 +1,6 @@
 #ifndef MULTITOUCH_SUPPORT_SHIM_H
 #define MULTITOUCH_SUPPORT_SHIM_H
+int restrictDirectNetworking(void);
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOKitLib.h>
