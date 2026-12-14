@@ -364,6 +364,14 @@ private final class MappingCellView: NSTableCellView {
 
     @objc private func popupChanged(_ sender: NSPopUpButton) {
         guard let kind = sender.selectedItem?.representedObject as? ButtonActionKind else { return }
+        // The table only resizes the row, so the cell adds or removes its own recorder.
+        if kind == .keyboardShortcut {
+            if recorderField == nil { addShortcutRecorder(existing: nil) }
+            window?.makeFirstResponder(recorderField)
+        } else {
+            recorderField?.removeFromSuperview()
+            recorderField = nil
+        }
         onActionSelected?(kind)
     }
 }
