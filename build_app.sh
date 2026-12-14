@@ -1,7 +1,7 @@
 #!/bin/zsh
 set -euo pipefail
 
-ROOT="/Users/mike/Developer/test-projects/VibeController"
+ROOT="${0:A:h}"
 BUILD_DIR="$ROOT/.build/debug"
 APP_NAME="VibeController.app"
 APP_DIR="$ROOT/$APP_NAME"
@@ -26,7 +26,7 @@ chmod +x "$MACOS_DIR/VibeController"
 #
 # Override the identity by exporting VIBE_SIGN_IDENTITY before running. Set it
 # to "-" for ad-hoc signing (fine for local testing, but expect re-prompts).
-SIGN_IDENTITY="${VIBE_SIGN_IDENTITY:-Apple Development: Michal Pyrka (B6H3TK7577)}"
+SIGN_IDENTITY="${VIBE_SIGN_IDENTITY:--}"
 ENTITLEMENTS="$ROOT/App/VibeController.entitlements"
 
 codesign --remove-signature "$MACOS_DIR/VibeController" 2>/dev/null || true
