@@ -20,42 +20,22 @@ final class ConfigurationStore {
     func load() -> AppConfiguration {
         var configuration = AppConfiguration.default
 
-        if let mappingData = defaults.data(forKey: Keys.mappingsV2),
-           let decodedMappings = try? JSONDecoder().decode([String: ButtonMapping].self, from: mappingData) {
-            for (buttonKey, mapping) in decodedMappings {
-                guard let button = RemoteButton(rawValue: buttonKey) else {
-                    continue
-                }
-                configuration.buttonMappings[button] = mapping.kind == .radialOverlay ? ButtonMapping.none : mapping
-            }
+        // The defaults are saved at the end and never before, because a save writes every setting.
+        let isNew = defaults.data(forKey: Keys.mappingsV2) == nil
+        if let data = defaults.data(forKey: Keys.mappingsV2) {
+            configuration.buttonMappings.merge(readable(data, from: Keys.mappingsV2)) { $1 }
         } else if let rawMappings = defaults.dictionary(forKey: Keys.mappings) as? [String: String] {
-            var migratedMappings: [RemoteButton: ButtonMapping] = [:]
             for (buttonKey, actionValue) in rawMappings {
                 guard let button = RemoteButton(rawValue: buttonKey),
                       let action = legacyActionKind(for: actionValue) else {
                     continue
                 }
-                migratedMappings[button] = .preset(action)
+                configuration.buttonMappings[button] = action == .radialOverlay ? ButtonMapping.none : .preset(action)
             }
-            if !migratedMappings.isEmpty {
-                for (button, mapping) in migratedMappings {
-                    configuration.buttonMappings[button] = mapping.kind == .radialOverlay ? ButtonMapping.none : mapping
-                }
-                save(configuration)
-            }
-        } else {
-            save(configuration)
-            return configuration
         }
 
-        if let longMappingData = defaults.data(forKey: Keys.longMappingsV1),
-           let decodedLongMappings = try? JSONDecoder().decode([String: ButtonMapping].self, from: longMappingData) {
-            for (buttonKey, mapping) in decodedLongMappings {
-                guard let button = RemoteButton(rawValue: buttonKey) else {
-                    continue
-                }
-                configuration.longPressMappings[button] = mapping.kind == .radialOverlay ? ButtonMapping.none : mapping
-            }
+        if let data = defaults.data(forKey: Keys.longMappingsV1) {
+            configuration.longPressMappings.merge(readable(data, from: Keys.longMappingsV1)) { $1 }
         }
 
         if let cursorScale = defaults.object(forKey: Keys.cursorScale) as? Double {
@@ -75,7 +55,28 @@ final class ConfigurationStore {
             configuration.ringBehavior = ringBehavior
         }
 
+        if isNew { save(configuration) }
         return configuration
+    }
+
+    /// Reads each button by itself, so that one with an action from another version costs no other button.
+    /// What cannot be read is kept as it was under a second name, because the next save writes over it.
+    private func readable(_ data: Data, from key: String) -> [RemoteButton: ButtonMapping] {
+        let saved = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        var mappings: [RemoteButton: ButtonMapping] = [:]
+        for (buttonKey, value) in saved ?? [:] {
+            guard let button = RemoteButton(rawValue: buttonKey),
+                  JSONSerialization.isValidJSONObject(value),
+                  let one = try? JSONSerialization.data(withJSONObject: value),
+                  let mapping = try? JSONDecoder().decode(ButtonMapping.self, from: one) else {
+                continue
+            }
+            mappings[button] = mapping.kind == .radialOverlay ? ButtonMapping.none : mapping
+        }
+        if mappings.count != saved?.count {
+            defaults.set(data, forKey: key + ".unread")
+        }
+        return mappings
     }
 
     func save(_ configuration: AppConfiguration) {
